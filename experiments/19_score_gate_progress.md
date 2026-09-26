@@ -15,3 +15,4 @@ Canonical plan: `/Users/ahmdelemam/.cursor/plans/win_gemma_4_agent_079b5b5d.plan
 - Kaggle client's `sandbox=True` only marks an upload as a sandbox submission; it still uploads and triggers remote evaluation, so it was not used to bypass the score gate.
 - The local `swegemma` CLI cannot import because the Python Docker SDK module (`docker.errors`) is missing; the Mac cannot run the 31B GPU eval regardless.
 - `scripts/submit_kaggle.sh` requires measured results above 0.13. Next: run the seven-task fail-to-pass evaluation on A100, then submit only if at least two tasks resolve and the score gate clears.
+- Opened the existing A100 session with the Colab URL command; status remains IDLE and the notebook still has no attached kernel.
