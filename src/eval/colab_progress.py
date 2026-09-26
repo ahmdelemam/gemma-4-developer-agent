@@ -13,6 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 REMOTE_PROGRESS = "/content/results/progress.json"
+REMOTE_LOG = "/content/results/bootstrap.log"
+LOCAL_LOG_NAME = "bootstrap.log"
 SESSION = "gemma-eval"
 ENV_TTL_SECONDS = 20
 _SESSION_LINE = re.compile(
@@ -98,6 +100,7 @@ def list_runs(scores: Path) -> list[dict]:
                 "total": data.get("total", 0),
                 "message": data.get("message") or "",
                 "score": score_percent(data),
+                "tasks": data.get("tasks") or [],
             }
         )
     return runs
@@ -130,6 +133,9 @@ def archive_if_done(progress: dict, scores: Path) -> Path | None:
         dest = scores / f"{stamp}-{digest[:8]}"
     dest.mkdir(parents=True)
     (dest / "progress.json").write_text(json.dumps(progress, indent=2) + "\n")
+    saved_log = scores / "latest" / LOCAL_LOG_NAME
+    if saved_log.is_file():
+        shutil.copy2(saved_log, dest / LOCAL_LOG_NAME)
     marker.write_text(digest + "\n")
     return dest
 
@@ -241,23 +247,55 @@ def clean_log(text: str, limit: int = 40) -> str:
     return "\n".join(kept[-limit:])
 
 
-def fetch_log(session: str, root: Path | None = None, lines: int = 100) -> tuple[str, str]:
-    """Tail the live bootstrap log using colab download to prevent SSH proxy lockouts."""
+def local_log_path(scores: Path) -> Path:
+    return scores / "latest" / LOCAL_LOG_NAME
+
+
+def _tail_text(path: Path, nbytes: int = 200000) -> str:
+    with path.open("rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        size = handle.tell()
+        handle.seek(max(0, size - nbytes))
+        return handle.read().decode("utf-8", errors="replace")
+
+
+def _read_saved_log(path: Path) -> str:
+    if not path.is_file():
+        return ""
+    return clean_log(_tail_text(path))
+
+
+def fetch_log(session: str, scores: Path, root: Path | None = None, lines: int = 100) -> tuple[str, str]:
+    """Refresh the local bootstrap log. A missing VM file must not erase the saved copy."""
     del lines
-    import tempfile
-    tmp = Path(tempfile.gettempdir()) / f"colab_bootstrap_{session}.log"
-    cmd = [colab_bin(root), "--auth=adc", "download", "-s", session, "/content/results/bootstrap.log", str(tmp)]
+    local = local_log_path(scores)
+    local.parent.mkdir(parents=True, exist_ok=True)
+    tmp = local.with_suffix(".part")
+    cmd = [colab_bin(root), "--auth=adc", "download", "-s", session, REMOTE_LOG, str(tmp)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
-        if proc.returncode == 0 and tmp.is_file():
-            text = tmp.read_text(encoding="utf-8", errors="replace")[-160000:]
-            return clean_log(text), ""
-        err = (proc.stderr or proc.stdout or "download failed").strip()
-        return "", err[:500]
     except subprocess.TimeoutExpired:
-        return "", "log download timed out"
+        tmp.unlink(missing_ok=True)
+        saved = _read_saved_log(local)
+        note = "log download timed out"
+        return saved, note if saved else note
     except Exception as exc:
-        return "", str(exc)[:500]
+        tmp.unlink(missing_ok=True)
+        saved = _read_saved_log(local)
+        return saved, str(exc)[:240]
+    if proc.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 0:
+        raw = _tail_text(tmp)
+        local.write_text(raw, encoding="utf-8")
+        tmp.unlink(missing_ok=True)
+        return clean_log(raw), ""
+    tmp.unlink(missing_ok=True)
+    err = re.sub(r"https://\S+", "https://colab", (proc.stderr or proc.stdout or "download failed")).strip()
+    saved = _read_saved_log(local)
+    if saved and "not found" in err.lower():
+        return saved, f"VM file missing. Showing {local}"
+    if saved:
+        return saved, err[:240]
+    return "", err[:500]
 
 
 def download_progress(scores: Path, session: str, root: Path | None = None) -> tuple[dict | None, str]:
@@ -299,7 +337,7 @@ def snapshot(root: Path | None = None, scores: Path | None = None, session: str 
     if os.environ.get("COLAB_PULL", "1") != "0":
         with ThreadPoolExecutor(max_workers=3) as pool:
             progress_job = pool.submit(download_progress, scores, session, root)
-            log_job = pool.submit(fetch_log, session, root)
+            log_job = pool.submit(fetch_log, session, scores, root)
             env_job = pool.submit(environment, session, root)
             try:
                 progress, error = progress_job.result()
@@ -315,19 +353,33 @@ def snapshot(root: Path | None = None, scores: Path | None = None, session: str 
                 env = {"session": session, "error": str(exc)[:500], "sessions": []}
         if progress and progress.get("phase") in ("done", "error"):
             archive_if_done(progress, scores)
+    saved_progress = False
     if progress is None:
         progress = _read_json(scores / "latest" / "progress.json")
+        saved_progress = progress is not None
     if progress:
         line = format_line(progress)
     else:
         line = error or "waiting for progress.json"
+    notice = ""
+    missing = "not found" in (error or "").lower() or "not found" in (log_error or "").lower()
+    if saved_progress and missing:
+        notice = "Colab no longer has /content/results. Showing the saved files in experiments/scores/latest/."
+        error = ""
+        if "not found" in (log_error or "").lower():
+            log_error = ""
+    elif log_error and log:
+        notice = log_error
+        log_error = ""
     return {
-        "ok": not error,
+        "ok": bool(progress) or not error,
         "line": line,
         "error": error,
+        "notice": notice,
         "progress": progress,
         "score": score_percent(progress or {}),
         "log": log,
+        "log_path": str(local_log_path(scores)),
         "log_error": log_error,
         "env": env,
         "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
