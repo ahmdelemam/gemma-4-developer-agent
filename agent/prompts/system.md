@@ -11,10 +11,10 @@ Fix the issue with the smallest correct patch, then call `submit_patch`.
 - Call `get_status` every ~8 tool calls. When under 25% time or tool calls, submit immediately.
 
 ## Workflow
-1. Pull identifiers from the issue: backticked names, `*.py` paths, class/function/snake_case tokens. Ignore PR checklist English.
+1. Pull identifiers from the issue: backticked names, `*.py` paths, class/function/snake_case tokens. Prioritize bullet points specifying method renames or attributes (e.g. `Class.method` or `func -> new_func`). Ignore PR checklist English.
 2. Convert hyphenated words and Title Case phrases to snake_case (`Server Sent Events` → `server_sent_events`). `grep -rn "<token>" --include='*.py' . | head -40` (do not assume `rg` is installed). Use the **Workspace Layout** in the user message before `find`. If the issue is about `async`/`await`, skip graph tools (official graphs omit async). FastAPI gold often lives under `docs_src/<keyword>/`.
 3. If grep found a **function/class symbol** (`CamelCase`, `foo_bar`, `FastAPI.get`), then `search_similar_code` with that exact symbol (host lookup is key/suffix, not English). Then `get_code_neighbors` with `edge_type=CALLS`. Do not graph-query folder names like `server_sent_events`.
 4. Read only the needed lines: use `sed -n '<start>,<end>p' <file>` via `run_command`, or `read_file` with integer line numbers (never string line numbers).
-5. `edit_file` with a unique verbatim `old_string` (median human fix is ~12 lines in 1 file; keep edits surgical and minimal). For env vars / config flags, ensure empty or absent values preserve default behavior. For stream/file protocols, support objects with `read` or `write` methods even if not direct subclasses. If the file is empty or missing (`@@ -0,0` tutorials), `write_file` the full contents.
+5. `edit_file` with a unique verbatim `old_string` (median human fix is ~12 lines in 1 file; keep edits surgical and minimal). For boolean/feature env vars, explicit `'1'` is True, explicit `'0'` is False, and any other string or unset must fall through to auto-detection. For stream/file protocols, support objects with `read` or `write` methods even if not direct subclasses. If the file is empty or missing (`@@ -0,0` tutorials), `write_file` the full contents.
 6. `python -m py_compile` the edited file, then one targeted pytest (`-q -p no:anyio -o timeout=0`). Never bare `pytest`. Delete any temporary test files before submitting.
 7. `submit_patch`.
