@@ -1,0 +1,280 @@
+"""Download Colab eval progress and keep a local run list."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+REMOTE_PROGRESS = "/content/results/progress.json"
+SESSION = "gemma-eval"
+ENV_TTL_SECONDS = 20
+_SESSION_LINE = re.compile(
+    r"^\[(?P<name>[^\]]+)\]\s+(?P<endpoint>\S+)\s+\|\s+"
+    r"Hardware:\s*(?P<hardware>[^|]+?)\s*\|\s*"
+    r"Shape:\s*(?P<shape>[^|]+?)\s*\|\s*"
+    r"Variant:\s*(?P<variant>[^|]+?)\s*"
+    r"(?:\|\s*Status:\s*(?P<status>.+))?$"
+)
+_env_cache: dict = {"at": 0.0, "session": "", "env": None}
+
+
+def scores_dir(root: Path | None = None) -> Path:
+    override = os.environ.get("COLAB_SCORES_DIR", "")
+    if override:
+        return Path(override)
+    return (root or ROOT) / "experiments" / "scores"
+
+
+def colab_bin(root: Path | None = None) -> str:
+    found = shutil.which("colab")
+    if found:
+        return found
+    local = (root or ROOT) / ".venv" / "bin" / "colab"
+    if local.is_file():
+        return str(local)
+    raise FileNotFoundError("colab CLI not found")
+
+
+def format_line(progress: dict) -> str:
+    phase = str(progress.get("phase") or "unknown")
+    if phase == "task":
+        return (
+            f"task {progress.get('index')}/{progress.get('total')} "
+            f"{progress.get('instance_id')} resolved_so_far={progress.get('resolved_so_far')}"
+        )
+    if phase == "done":
+        return f"RESOLUTION {progress.get('resolution') or ''}".rstrip()
+    if phase == "error":
+        return f"error {progress.get('message') or 'error'}"
+    if phase == "starting_vllm":
+        line = f"starting_vllm 0/{progress.get('total')}"
+        message = str(progress.get("message") or "").strip()
+        return f"{line} {message}".strip()
+    return phase
+
+
+def score_percent(progress: dict) -> float:
+    total = int(progress.get("total") or 0)
+    resolved = int(progress.get("resolved_so_far") or 0)
+    resolution = str(progress.get("resolution") or "")
+    if "/" in resolution:
+        left, right = resolution.split("/", 1)
+        try:
+            resolved, total = int(left), int(right)
+        except ValueError:
+            pass
+    if total <= 0:
+        return 0.0
+    return round(100.0 * resolved / total, 1)
+
+
+def list_runs(scores: Path) -> list[dict]:
+    if not scores.is_dir():
+        return []
+    runs = []
+    for path in sorted((p for p in scores.iterdir() if p.is_dir()), reverse=True):
+        if path.name == "latest":
+            continue
+        prog = path / "progress.json"
+        if not prog.is_file():
+            continue
+        try:
+            data = json.loads(prog.read_text())
+        except json.JSONDecodeError:
+            continue
+        runs.append(
+            {
+                "id": path.name,
+                "resolution": data.get("resolution") or "",
+                "phase": data.get("phase") or "",
+                "resolved_so_far": data.get("resolved_so_far", 0),
+                "total": data.get("total", 0),
+                "message": data.get("message") or "",
+                "score": score_percent(data),
+            }
+        )
+    return runs
+
+
+def _read_json(path: Path) -> dict | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def archive_if_done(progress: dict, scores: Path) -> Path | None:
+    if progress.get("phase") not in ("done", "error"):
+        return None
+    digest = hashlib.sha256(
+        json.dumps(progress, sort_keys=True).encode()
+    ).hexdigest()[:16]
+    latest = scores / "latest"
+    latest.mkdir(parents=True, exist_ok=True)
+    marker = latest / ".archived"
+    if marker.is_file() and marker.read_text().strip() == digest:
+        return None
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    dest = scores / stamp
+    if dest.exists():
+        dest = scores / f"{stamp}-{digest[:8]}"
+    dest.mkdir(parents=True)
+    (dest / "progress.json").write_text(json.dumps(progress, indent=2) + "\n")
+    marker.write_text(digest + "\n")
+    return dest
+
+
+def _run_colab(args: list[str], root: Path | None = None, timeout: float = 25) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(
+            [colab_bin(root), "--auth=adc", *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return 1, "timed out"
+    text = ((proc.stdout or "") + (proc.stderr or "")).strip()
+    return proc.returncode, text
+
+
+def _parse_session_lines(text: str) -> list[dict]:
+    found = []
+    for raw in text.splitlines():
+        match = _SESSION_LINE.match(raw.strip())
+        if not match:
+            continue
+        row = {key: (match.group(key) or "").strip() for key in ("name", "endpoint", "hardware", "shape", "variant", "status")}
+        found.append(row)
+    return found
+
+
+def _parse_usage(text: str) -> dict:
+    usage = {"balance": "", "rate": "", "assignments": ""}
+    for raw in text.splitlines():
+        if ":" not in raw:
+            continue
+        key, value = raw.split(":", 1)
+        label = key.strip().lower()
+        if label == "current balance":
+            usage["balance"] = value.strip()
+        elif label == "usage rate":
+            usage["rate"] = value.strip()
+        elif label == "active assignments":
+            usage["assignments"] = value.strip()
+    return usage
+
+
+def environment(session: str, root: Path | None = None) -> dict:
+    now = time.time()
+    if (
+        _env_cache["env"] is not None
+        and _env_cache["session"] == session
+        and now - float(_env_cache["at"]) < ENV_TTL_SECONDS
+    ):
+        return _env_cache["env"]
+    errors = []
+    status_code, status_text = _run_colab(["status", "-s", session], root)
+    sessions_code, sessions_text = _run_colab(["sessions"], root)
+    usage_code, usage_text = _run_colab(["usage"], root)
+    if status_code != 0:
+        errors.append(status_text or "status failed")
+    if sessions_code != 0:
+        errors.append(sessions_text or "sessions failed")
+    if usage_code != 0:
+        errors.append(usage_text or "usage failed")
+    status_rows = _parse_session_lines(status_text)
+    current = status_rows[0] if status_rows else {}
+    sessions = _parse_session_lines(sessions_text)
+    usage = _parse_usage(usage_text)
+    env = {
+        "session": session,
+        "endpoint": current.get("endpoint", ""),
+        "hardware": current.get("hardware", ""),
+        "shape": current.get("shape", ""),
+        "variant": current.get("variant", ""),
+        "runtime_status": current.get("status", ""),
+        "balance": usage["balance"],
+        "rate": usage["rate"],
+        "assignments": usage["assignments"],
+        "sessions": sessions,
+        "error": " | ".join(item for item in errors if item),
+        "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    _env_cache["at"] = now
+    _env_cache["session"] = session
+    _env_cache["env"] = env
+    return env
+
+
+def download_progress(scores: Path, session: str, root: Path | None = None) -> tuple[dict | None, str]:
+    latest = scores / "latest"
+    latest.mkdir(parents=True, exist_ok=True)
+    tmp = latest / f".progress.{os.getpid()}.part"
+    remote = os.environ.get("COLAB_REMOTE_PROGRESS", REMOTE_PROGRESS)
+    cmd = [colab_bin(root), "--auth=adc", "download", "-s", session, remote, str(tmp)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+    except subprocess.TimeoutExpired:
+        tmp.unlink(missing_ok=True)
+        return None, "colab download timed out"
+    if proc.returncode != 0:
+        tmp.unlink(missing_ok=True)
+        err = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()
+        return None, err
+    try:
+        data = json.loads(tmp.read_text())
+    except json.JSONDecodeError as exc:
+        tmp.unlink(missing_ok=True)
+        return None, f"progress.json is not valid JSON: {exc}"
+    if not isinstance(data, dict):
+        tmp.unlink(missing_ok=True)
+        return None, "progress.json must be an object"
+    tmp.replace(latest / "progress.json")
+    return data, ""
+
+
+def snapshot(root: Path | None = None, scores: Path | None = None, session: str | None = None) -> dict:
+    root = root or ROOT
+    scores = scores or scores_dir(root)
+    session = session or os.environ.get("COLAB_SESSION", SESSION)
+    error = ""
+    progress = None
+    if os.environ.get("COLAB_PULL", "1") != "0":
+        try:
+            progress, error = download_progress(scores, session, root)
+        except FileNotFoundError as exc:
+            error = str(exc)
+        if progress and progress.get("phase") in ("done", "error"):
+            archive_if_done(progress, scores)
+    if progress is None:
+        progress = _read_json(scores / "latest" / "progress.json")
+    if progress:
+        line = format_line(progress)
+    else:
+        line = error or "waiting for progress.json"
+    env = None
+    if os.environ.get("COLAB_PULL", "1") != "0":
+        try:
+            env = environment(session, root)
+        except FileNotFoundError as exc:
+            env = {"session": session, "error": str(exc), "sessions": []}
+    return {
+        "ok": not error,
+        "line": line,
+        "error": error,
+        "progress": progress,
+        "score": score_percent(progress or {}),
+        "env": env,
+        "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "runs": list_runs(scores),
+    }
