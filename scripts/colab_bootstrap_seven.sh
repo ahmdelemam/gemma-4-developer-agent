@@ -48,7 +48,8 @@ subprocess.check_call([
 ])
 print("INSTALL_OK")
 PY
-  python3 -m pip install --force-reinstall 'protobuf==6.33.6' 'mcp>=2,<3'
+  python3 -m pip install --force-reinstall 'protobuf==6.33.6' 'mcp>=2,<3' 'pytest-httpbin' 'httpbin'
+  apt-get update -qq && apt-get install -y -qq python3.13-venv || true
   python3 -m pip uninstall -y torchaudio >/dev/null 2>&1 || true
 else
   echo "packages already installed"
