@@ -242,38 +242,22 @@ def clean_log(text: str, limit: int = 40) -> str:
 
 
 def fetch_log(session: str, root: Path | None = None, lines: int = 100) -> tuple[str, str]:
-    """Tail the live bootstrap log. The short progress message hides the real failure."""
+    """Tail the live bootstrap log using colab download to prevent SSH proxy lockouts."""
     del lines
-    proxy = f"{colab_bin(root)} --auth=adc ssh --proxy-mode -s {session}"
-    remote = "tail -c 160000 /content/results/bootstrap.log 2>/dev/null || true"
-    cmd = [
-        "ssh",
-        "-o",
-        f"ProxyCommand={proxy}",
-        "-o",
-        "StrictHostKeyChecking=no",
-        "-o",
-        "UserKnownHostsFile=/dev/null",
-        "-o",
-        "LogLevel=ERROR",
-        "-o",
-        "ConnectTimeout=15",
-        "-i",
-        str(Path.home() / ".ssh" / "id_ed25519"),
-        "root@colab-runtime",
-        remote,
-    ]
+    import tempfile
+    tmp = Path(tempfile.gettempdir()) / f"colab_bootstrap_{session}.log"
+    cmd = [colab_bin(root), "--auth=adc", "download", "-s", session, "/content/results/bootstrap.log", str(tmp)]
     try:
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=25
-        )
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+        if proc.returncode == 0 and tmp.is_file():
+            text = tmp.read_text(encoding="utf-8", errors="replace")[-160000:]
+            return clean_log(text), ""
+        err = (proc.stderr or proc.stdout or "download failed").strip()
+        return "", err[:500]
     except subprocess.TimeoutExpired:
-        return "", "log tail timed out"
-    text = re.sub(r"https://\S+", "https://colab", proc.stdout or "").strip()
-    if proc.returncode != 0:
-        err = re.sub(r"https://\S+", "https://colab", (proc.stderr or proc.stdout or "ssh failed")).strip()
-        return text, err[:500]
-    return clean_log(text), ""
+        return "", "log download timed out"
+    except Exception as exc:
+        return "", str(exc)[:500]
 
 
 def download_progress(scores: Path, session: str, root: Path | None = None) -> tuple[dict | None, str]:

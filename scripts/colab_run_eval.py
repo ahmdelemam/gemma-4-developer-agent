@@ -60,7 +60,10 @@ def main() -> int:
         pass
     os.environ.setdefault("DATA_DIR", str(ROOT / "data"))
     os.environ.setdefault("SUBMISSION_DIR", str(ROOT / "agent"))
-    os.environ.setdefault("EVAL_TASK_IDS", "httpx_3672")
+    os.environ.setdefault(
+        "EVAL_TASK_IDS",
+        "fastapi_15589,fastapi_15280,requests_7505,requests_7309,rich_4070,httpx_3672,rich_3675",
+    )
     if shutil.which("nvidia-smi") is None:
         print("NO_CUDA: Colab L4/A100 only. ADC login first, then colab --auth=adc new -s gemma-eval --gpu L4")
         return 2
@@ -185,9 +188,25 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
         task_ids=ids,
         enable_sandbox_testing=True,
     )
+    import swegemma.sandbox.subprocess as sw_sub
+    _orig_build_env = sw_sub.build_sanitized_env
+
+    def _patched_build_sanitized_env(*, work_dir, tmp_dir, extra_env=None):
+        env = _orig_build_env(work_dir=work_dir, tmp_dir=tmp_dir, extra_env=extra_env)
+        src_dir = Path(work_dir) / "src"
+        if src_dir.is_dir():
+            curr = env.get("PYTHONPATH", "")
+            if str(src_dir) not in curr:
+                env["PYTHONPATH"] = f"{src_dir}:{curr}" if curr else str(src_dir)
+        return env
+
+    sw_sub.build_sanitized_env = _patched_build_sanitized_env
+
     ev = Evaluator(eval_cfg)
     resolved = 0
     import asyncio
+
+    detailed_report = []
 
     for i, task in enumerate(tasks, 1):
         print(f"[{i}/{len(tasks)}] {task.instance_id}")
@@ -204,18 +223,40 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
         ok = bool(getattr(result, "resolved", False))
         resolved += int(ok)
         patch = getattr(result, "agent_patch", "") or ""
+        error_msg = getattr(result, "error", "") or ""
+        test_out = getattr(result, "test_output", "") or ""
+        exit_code = getattr(result, "test_exit_code", -1)
         calls = tool_count(result)
-        progress["tasks"].append(
-            {
-                "instance_id": task.instance_id,
-                "resolved": ok,
-                "tool_calls": calls,
-                "patch_length": len(patch),
-            }
-        )
+        
+        progress_entry = {
+            "instance_id": task.instance_id,
+            "resolved": ok,
+            "tool_calls": calls,
+            "patch_length": len(patch),
+            "error": error_msg[:200] if error_msg else None,
+        }
+        progress["tasks"].append(progress_entry)
         progress["resolved_so_far"] = resolved
         write_progress(results, progress)
+        
+        detailed_entry = {
+            "instance_id": task.instance_id,
+            "resolved": ok,
+            "tool_calls": calls,
+            "patch_length": len(patch),
+            "patch": patch,
+            "error": error_msg,
+            "test_output": test_out,
+            "exit_code": exit_code,
+        }
+        detailed_report.append(detailed_entry)
+        report_path = results / "eval_report.json"
+        with report_path.open("w", encoding="utf-8") as f:
+            json.dump(detailed_report, f, indent=2)
+
         print(f"  resolved={ok} tools={calls} patch={len(patch)}")
+        if not ok and error_msg:
+            print(f"  failure_reason: {error_msg[:300]}")
     resolution = f"{resolved}/{len(tasks)}"
     progress.update(
         phase="done",
