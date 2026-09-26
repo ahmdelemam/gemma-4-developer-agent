@@ -97,6 +97,6 @@ export DATA_DIR="$BASE/data"
 export SUBMISSION_DIR="$BASE/agent"
 export EVAL_TASK_IDS=httpx_3672,requests_7505,requests_7309,rich_4070,rich_3675,fastapi_15589,fastapi_15280
 export RESULTS_DIR="$BASE/results"
-export MAX_MODEL_LEN=16384
+export MAX_MODEL_LEN=32768
 export PYTHONUNBUFFERED=1
 python3 "$BASE/colab_run_eval.py"
