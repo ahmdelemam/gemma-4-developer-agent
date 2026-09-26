@@ -10,6 +10,8 @@ Canonical plan: `/Users/ahmdelemam/.cursor/plans/win_gemma_4_agent_079b5b5d.plan
 - The existing notebook's read-only `nvidia-smi` cell also remained unexecuted; no notebook kernel is attached to this workspace.
 - After the user reported normal-browser sign-in, the previous assignment was pruned and a replacement A100 was allocated. `colab ls /content` and upload of `tasks.jsonl` to `/content` succeed. The notebook's read-only probe fails because `POST /api/kernels` returns HTTP 404; session remains IDLE. Upload to nonexistent `/content/data` returned HTTP 500.
 - Staged and verified all seven-task inputs in `/content`: task index, candidate ZIP, runner, seven snapshots (large archives chunked into 40 MB parts), and all graph/embedding assets.
+- Following the user's CLI-only preference, validated the `colab console` execution path with a remote marker and added reviewed `scripts/colab_eval_seven.sh` (`bash -n` passes).
+- The seven-task A100 setup is running through the CLI. vLLM 0.30 installed and the Kaggle wheelhouse download began after KaggleHub authentication succeeded. Colab still labels the shell-only runtime IDLE, but compute usage is increasing. The existing `results/progress.json` is stale from an earlier failed attempt and is not a score.
 - No stale kernel/session IDs are cached; installed clients are `google-colab-cli 0.7.2` and `jupyter-kernel-client 0.8.0`.
 - Asked the user to click Connect in the existing Chrome Colab scratchpad after confirming `POST /api/kernels` returns 404; the response indicated the user is unavailable. No credentials were requested or entered.
 - `scripts/colab_auth_status.py` now resolves the project virtualenv CLI and runs the current `sessions` command. The helper runs successfully.
@@ -22,3 +24,7 @@ Canonical plan: `/Users/ahmdelemam/.cursor/plans/win_gemma_4_agent_079b5b5d.plan
 - `scripts/submit_kaggle.sh` requires measured results above 0.13. Next: run the seven-task fail-to-pass evaluation on A100, then submit only if at least two tasks resolve and the score gate clears.
 - Opened the existing A100 session with the Colab URL command; status remains IDLE and the notebook still has no attached kernel.
 - Colab redirects to Google account sign-in in the integrated browser. Stopped at the email prompt; no account details were entered.
+- Local follow path is `python scripts/colab_ui.py` (`http://127.0.0.1:8765`) and `python scripts/colab_follow.py`. Both download `/content/results/progress.json`. No new GPU was requested.
+- `colab exec -s gemma-eval` failed: `Kernel connect failed (HTTPError)`. `colab status -s gemma-eval` stayed IDLE on an A100 assignment.
+- SSH to that same session ran, but `nvidia-smi -L` could not find `libnvidia-ml.so`, `torch.cuda.is_available()` was false, and `/content/data`, `/content/agent`, and `/content/results` were missing. The 31B eval was not started.
+- Uploaded `scripts/colab_run_eval.py` and ran it there. It wrote `phase=error` and exited 2 before downloading weights. `colab_follow.py --once` printed that NVIDIA driver error, and the local page showed `phase error` at 2026-09-26T14:56:37Z. That is not a fail-to-pass score. The 2/7 gate is still unmeasured.
