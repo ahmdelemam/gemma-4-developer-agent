@@ -16,3 +16,4 @@ Canonical plan: `/Users/ahmdelemam/.cursor/plans/win_gemma_4_agent_079b5b5d.plan
 - The local `swegemma` CLI cannot import because the Python Docker SDK module (`docker.errors`) is missing; the Mac cannot run the 31B GPU eval regardless.
 - `scripts/submit_kaggle.sh` requires measured results above 0.13. Next: run the seven-task fail-to-pass evaluation on A100, then submit only if at least two tasks resolve and the score gate clears.
 - Opened the existing A100 session with the Colab URL command; status remains IDLE and the notebook still has no attached kernel.
+- Colab redirects to Google account sign-in in the integrated browser. Stopped at the email prompt; no account details were entered.
