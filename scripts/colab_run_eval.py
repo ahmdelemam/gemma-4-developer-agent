@@ -80,7 +80,16 @@ def main() -> int:
                 p.unlink(missing_ok=True)
             except Exception:
                 pass
-    ids = [x for x in os.environ.get("EVAL_TASK_IDS", "httpx_3672").split(",") if x.strip()]
+    raw_ids = [x for x in os.environ.get("EVAL_TASK_IDS", "").split(",") if x.strip()]
+    if not raw_ids or raw_ids == ["ALL"]:
+        tasks_file = data / "tasks.jsonl"
+        if tasks_file.is_file():
+            import json
+            ids = [json.loads(line)["instance_id"] for line in tasks_file.read_text().splitlines() if line.strip()]
+        else:
+            ids = ["fastapi_15589", "fastapi_15280", "requests_7505", "requests_7309", "rich_4070", "httpx_3672", "rich_3675"]
+    else:
+        ids = raw_ids
     progress = {
         "phase": "starting_vllm",
         "index": 0,
