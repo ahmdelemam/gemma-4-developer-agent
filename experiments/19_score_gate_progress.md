@@ -9,6 +9,7 @@ Canonical plan: `/Users/ahmdelemam/.cursor/plans/win_gemma_4_agent_079b5b5d.plan
 - Colab: A100 session `gemma-eval` was created and appears in CLI status, but the runtime is IDLE. Kernel connection failed before the evaluation ran, so there is no qualifying resolution score yet.
 - The existing notebook's read-only `nvidia-smi` cell also remained unexecuted; no notebook kernel is attached to this workspace.
 - After the user reported normal-browser sign-in, the previous assignment was pruned and a replacement A100 was allocated. `colab ls /content` and upload of `tasks.jsonl` to `/content` succeed. The notebook's read-only probe fails because `POST /api/kernels` returns HTTP 404; session remains IDLE. Upload to nonexistent `/content/data` returned HTTP 500.
+- Staged and verified all seven-task inputs in `/content`: task index, candidate ZIP, runner, seven snapshots (large archives chunked into 40 MB parts), and all graph/embedding assets.
 - No stale kernel/session IDs are cached; installed clients are `google-colab-cli 0.7.2` and `jupyter-kernel-client 0.8.0`.
 - Asked the user to click Connect in the existing Chrome Colab scratchpad after confirming `POST /api/kernels` returns 404; the response indicated the user is unavailable. No credentials were requested or entered.
 - `scripts/colab_auth_status.py` now resolves the project virtualenv CLI and runs the current `sessions` command. The helper runs successfully.
