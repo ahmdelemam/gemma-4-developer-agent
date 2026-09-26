@@ -74,6 +74,12 @@ def main() -> int:
     data = Path(os.environ.get("DATA_DIR", str(ROOT / "data")))
     sub = Path(os.environ.get("SUBMISSION_DIR", str(ROOT / "agent")))
     results = Path(os.environ.get("RESULTS_DIR", "/content/results"))
+    if sub.is_dir():
+        for p in sub.rglob("._*"):
+            try:
+                p.unlink(missing_ok=True)
+            except Exception:
+                pass
     ids = [x for x in os.environ.get("EVAL_TASK_IDS", "httpx_3672").split(",") if x.strip()]
     progress = {
         "phase": "starting_vllm",
