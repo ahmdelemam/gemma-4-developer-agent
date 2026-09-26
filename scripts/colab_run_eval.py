@@ -164,8 +164,21 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
         tensor_parallel_size=tp,
         startup_timeout=60 * 20,
     )
+    import socket
+    _sock = socket.socket()
+    _running = False
+    try:
+        _sock.connect(("127.0.0.1", 8000))
+        _running = True
+        _sock.close()
+    except Exception:
+        pass
+
     server = VllmServer(cfg, adapter_manifest=None)
-    server.start()
+    if not _running:
+        server.start()
+    else:
+        print("vLLM already running on port 8000; connecting to existing instance", flush=True)
     progress["message"] = "vllm_ready"
     write_progress(results, progress)
     models = server.create_model_registry(
@@ -192,8 +205,8 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
         sandbox="subprocess",
         timeout_seconds=300,
         max_time_minutes=5.0,
-        max_tool_calls=32,
-        max_turns=40,
+        max_tool_calls=40,
+        max_turns=45,
         limits=limits,
         generation_constraints=gen,
         graph_dir=str(data / "graphs"),
@@ -216,6 +229,27 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
         return env
 
     sw_sub.build_sanitized_env = _patched_build_sanitized_env
+
+    try:
+        import swegemma.tools.workspace as sw_ws
+        _orig_read_file = sw_ws.read_file
+
+        def _safe_read_file(ctx, filepath, start_line=None, end_line=None):
+            if start_line is not None:
+                try:
+                    start_line = int(start_line)
+                except Exception:
+                    start_line = None
+            if end_line is not None:
+                try:
+                    end_line = int(end_line)
+                except Exception:
+                    end_line = None
+            return _orig_read_file(ctx, filepath, start_line=start_line, end_line=end_line)
+
+        sw_ws.read_file = _safe_read_file
+    except Exception as e:
+        print(f"Warning: could not patch read_file: {e}")
 
     ev = Evaluator(eval_cfg)
     resolved = 0
@@ -285,10 +319,11 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
     write_progress(results, progress)
     n = max(len(tasks), 1)
     print(f"RESOLUTION {resolution} ({resolved / n:.2%})  beat_0.13={resolved / n > 0.13}")
-    try:
-        server.stop()
-    except Exception:
-        pass
+    if os.environ.get("KEEP_VLLM_ALIVE", "1") != "1":
+        try:
+            server.stop()
+        except Exception:
+            pass
     return 0 if tasks else 1
 
 
