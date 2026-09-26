@@ -190,11 +190,17 @@ def _upload_slice(work: Path) -> None:
         old.unlink()
     subprocess.run(["split", "-b", "40m", str(slice_tar), str(part_dir / "part.")], check=True)
     parts = sorted(part_dir.glob("part.*"))
-    print(f"uploading {len(parts)} parts", flush=True)
-    for part in parts:
-        upload(part, f"/content/{part.name}")
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _up(p: Path) -> None:
+        upload(p, f"/content/{p.name}")
+        print(f"Uploaded {p.name}", flush=True)
+
+    print(f"uploading {len(parts)} parts with 4 workers", flush=True)
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        list(ex.map(_up, parts))
     names = " ".join(f"/content/{part.name}" for part in parts)
-    ssh(f"cat {names} > /content/eval_slice.tgz\n")
+    ssh(f"cat {names} > /content/eval_slice.tgz && rm -f /content/part.*\n")
 
 
 if __name__ == "__main__":
