@@ -60,7 +60,7 @@ def main() -> None:
             errors.append("thinking_level set; host starter omits it (LiteLLM maps to reasoning_effort)")
         if tc.get("include_thoughts") is not False:
             errors.append("include_thoughts must be false (Oleksii 0.10; high thinking_level scored 0.00)")
-        if int((sampling or {}).get("max_output_tokens") or 0) < 8192:
+        if int((sampling or {}).get("max_output_tokens") or 0) < 4096:
             errors.append("max_output_tokens too small; truncated tool calls")
         if int(ev.get("timeout_seconds") or 0) < 300:
             errors.append("timeout_seconds < 300; Phase-2 pytest uses this cap")

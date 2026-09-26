@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -216,6 +217,65 @@ def environment(session: str, root: Path | None = None) -> dict:
     return env
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def clean_log(text: str, limit: int = 40) -> str:
+    """Drop ANSI codes and keep one line for a run of download-bar updates."""
+    text = _ANSI.sub("", text).replace("\r", "\n")
+    kept: list[str] = []
+    progress = ""
+    for raw in text.splitlines():
+        line = " ".join(raw.split())
+        if not line:
+            continue
+        if "%|" in line or "MB/s" in line or line.startswith("Downloading"):
+            progress = line
+            continue
+        if progress:
+            kept.append(progress)
+            progress = ""
+        kept.append(line)
+    if progress:
+        kept.append(progress)
+    return "\n".join(kept[-limit:])
+
+
+def fetch_log(session: str, root: Path | None = None, lines: int = 100) -> tuple[str, str]:
+    """Tail the live bootstrap log. The short progress message hides the real failure."""
+    del lines
+    proxy = f"{colab_bin(root)} --auth=adc ssh --proxy-mode -s {session}"
+    remote = "tail -c 160000 /content/results/bootstrap.log 2>/dev/null || true"
+    cmd = [
+        "ssh",
+        "-o",
+        f"ProxyCommand={proxy}",
+        "-o",
+        "StrictHostKeyChecking=no",
+        "-o",
+        "UserKnownHostsFile=/dev/null",
+        "-o",
+        "LogLevel=ERROR",
+        "-o",
+        "ConnectTimeout=15",
+        "-i",
+        str(Path.home() / ".ssh" / "id_ed25519"),
+        "root@colab-runtime",
+        remote,
+    ]
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=25
+        )
+    except subprocess.TimeoutExpired:
+        return "", "log tail timed out"
+    text = re.sub(r"https://\S+", "https://colab", proc.stdout or "").strip()
+    if proc.returncode != 0:
+        err = re.sub(r"https://\S+", "https://colab", (proc.stderr or proc.stdout or "ssh failed")).strip()
+        return text, err[:500]
+    return clean_log(text), ""
+
+
 def download_progress(scores: Path, session: str, root: Path | None = None) -> tuple[dict | None, str]:
     latest = scores / "latest"
     latest.mkdir(parents=True, exist_ok=True)
@@ -249,11 +309,26 @@ def snapshot(root: Path | None = None, scores: Path | None = None, session: str 
     session = session or os.environ.get("COLAB_SESSION", SESSION)
     error = ""
     progress = None
+    log = ""
+    log_error = ""
+    env = None
     if os.environ.get("COLAB_PULL", "1") != "0":
-        try:
-            progress, error = download_progress(scores, session, root)
-        except FileNotFoundError as exc:
-            error = str(exc)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            progress_job = pool.submit(download_progress, scores, session, root)
+            log_job = pool.submit(fetch_log, session, root)
+            env_job = pool.submit(environment, session, root)
+            try:
+                progress, error = progress_job.result()
+            except Exception as exc:
+                error = str(exc)[:500]
+            try:
+                log, log_error = log_job.result()
+            except Exception as exc:
+                log_error = str(exc)[:500]
+            try:
+                env = env_job.result()
+            except Exception as exc:
+                env = {"session": session, "error": str(exc)[:500], "sessions": []}
         if progress and progress.get("phase") in ("done", "error"):
             archive_if_done(progress, scores)
     if progress is None:
@@ -262,18 +337,14 @@ def snapshot(root: Path | None = None, scores: Path | None = None, session: str 
         line = format_line(progress)
     else:
         line = error or "waiting for progress.json"
-    env = None
-    if os.environ.get("COLAB_PULL", "1") != "0":
-        try:
-            env = environment(session, root)
-        except FileNotFoundError as exc:
-            env = {"session": session, "error": str(exc), "sessions": []}
     return {
         "ok": not error,
         "line": line,
         "error": error,
         "progress": progress,
         "score": score_percent(progress or {}),
+        "log": log,
+        "log_error": log_error,
         "env": env,
         "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "runs": list_runs(scores),
