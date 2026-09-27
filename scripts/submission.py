@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,9 +23,50 @@ AGENT = ROOT / "agent"
 OUT = ROOT / "submissions" / "submission.zip"
 ENV_FILE = ROOT / ".env"
 COMPETITION = "gemma-4-developer-agent"
-# Only files the root agent.yaml references. Extra skills/sub_agents in the zip can still be
-# loaded by ADK and were in the 0.00 run.
+# Fallback files if root agent config is missing
 FILES = ["agent.yaml", "eval_config.yaml", "configs/sampling.yaml", "prompts/system.md"]
+
+
+def find_submission_files(agent_dir: Path) -> list[str]:
+    """Find all files referenced by the root agent config and eval_config."""
+    resolved_agent = agent_dir.resolve()
+    root_cfg = None
+    for name in ("agent.yaml", "agent.yml", "root_agent.yaml", "root_agent.yml"):
+        cand = resolved_agent / name
+        if cand.is_file():
+            root_cfg = cand
+            break
+    if root_cfg is None:
+        return [f for f in FILES if (resolved_agent / f).is_file()]
+
+    collected: set[Path] = set()
+    eval_cfg = resolved_agent / "eval_config.yaml"
+    if eval_cfg.is_file():
+        collected.add(eval_cfg)
+
+    def scan_file(p: Path) -> None:
+        if not p.is_file() or p in collected:
+            return
+        collected.add(p)
+        if p.suffix.lower() not in (".yaml", ".yml"):
+            return
+        try:
+            text = p.read_text(encoding="utf-8")
+        except Exception:
+            return
+        # Match !include directives
+        for m in re.finditer(r"!include\s+([^\s\n\r#]+)", text):
+            inc_path = (p.parent / m.group(1)).resolve()
+            if inc_path.is_file() and inc_path.is_relative_to(resolved_agent):
+                scan_file(inc_path)
+        # Match config_path entries (sub_agents / agent_tool)
+        for m in re.finditer(r"config_path:\s*([^\s\n\r#]+)", text):
+            sub_path = (resolved_agent / m.group(1)).resolve()
+            if sub_path.is_file() and sub_path.is_relative_to(resolved_agent):
+                scan_file(sub_path)
+
+    scan_file(root_cfg)
+    return [p.relative_to(resolved_agent).as_posix() for p in sorted(collected)]
 
 
 def venv_python() -> str:
@@ -46,12 +88,13 @@ def load_env() -> dict[str, str]:
     return env
 
 
-def pack() -> None:
+def pack(agent_dir: Path = AGENT) -> None:
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.unlink(missing_ok=True)
+    files_to_pack = find_submission_files(agent_dir)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
-        for rel in FILES:
-            z.write(AGENT / rel, rel)
+        for rel in files_to_pack:
+            z.write(agent_dir / rel, rel)
     print(f"Wrote {OUT}")
     with zipfile.ZipFile(OUT) as z:
         for info in z.infolist():
@@ -95,12 +138,13 @@ def submit(message: str) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Pack and submit the agent")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("pack", help="zip agent/ and run the host's compile and static checks")
+    p = sub.add_parser("pack", help="zip agent/ and run the host's compile and static checks")
+    p.add_argument("--agent-dir", type=Path, default=AGENT, help="directory to pack (default: agent/)")
     s = sub.add_parser("submit", help="pack, then upload to Kaggle (needs SUBMIT_APPROVED=true)")
     s.add_argument("message", nargs="?", default="v1: single-loop agent, 6 min, 40 tool calls")
     args = ap.parse_args()
     if args.cmd == "pack":
-        pack()
+        pack(args.agent_dir)
         return 0
     return submit(args.message)
 
