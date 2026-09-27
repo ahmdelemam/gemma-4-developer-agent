@@ -1,0 +1,30 @@
+  [2m[   0.0s][0m [1;35m📋 System Prompt:[0m [2mYou are a senior Python engineer. Fix the issue below in the repository at /workspace.[0m
+  [2m[   0.0s][0m [1;36m🎯 Task Prompt:[0m [2mYou are evaluating a software engineering task for repository psf/requests.[0m
+  [2m[   2.3s][0m [1;36m🔧 run_command[0m [37mgrep -rn "prepare_body" src/requests | head -20[0m
+  [2m[   2.3s][0m   [32m→ src/requests/models.py:442:        self.prepare_body(data, files, json)[0m
+  [2m[   3.1s][0m [36m📖 read_file[0m [2m(src/requests/models.py)[0m
+  [2m[   3.1s][0m   [32m✓ {'status': 'ok', 'filepath': 'src/requests/models.py', 'content': '    def prepare_body(\n        self, [0m
+[32mdata: _t.DataTyp…[0m
+  [2m[  10.5s][0m [1;36m🔧 run_command[0m[2m (32 lines)[0m [37mcat > /tmp/repro.py <<'EOF'[0m
+  [2m[  10.9s][0m   [32m→ Body: <__main__.FileWrapper object at 0x7cdf0be7cc20>[0m
+  [2m[  19.0s][0m [1;36m🔧 run_command[0m[2m (40 lines)[0m [37mcat > /tmp/repro.py <<'EOF'[0m
+  [2m[  19.3s][0m   [32m→ Is Iterable: True[0m
+  [2m[  25.4s][0m [1;36m🔧 run_command[0m[2m (33 lines)[0m [37mcat > /tmp/repro.py <<'EOF'[0m
+  [2m[  25.6s][0m   [1;31m→ error (exit 0): [0m
+  [2m[  31.9s][0m [1;36m🔧 run_command[0m[2m (16 lines)[0m [37mcat > /tmp/old.txt <<'OLD_EOF'[0m
+  [2m[  32.0s][0m   [32m→ edited[0m
+  [2m[  32.8s][0m [1;36m🔧 run_command[0m [37mpython3 -m py_compile src/requests/models.py[0m
+  [2m[  32.9s][0m   [32m🔧 [0m
+  [2m[  33.5s][0m [1;36m🔧 run_command[0m [37mpython3 /tmp/repro.py[0m
+  [2m[  33.7s][0m   [32m→ isinstance(proxy, Iterable): False[0m
+  [2m[  34.4s][0m [1;36m🔧 run_command[0m [37mgrep -rln "prepare_body" tests | head -10[0m
+  [2m[  34.4s][0m   [32m→ tests/test_requests.py[0m
+  [2m[  35.4s][0m [1;36m🔧 run_command[0m [37mtimeout 100 python -m pytest tests/test_requests.py -x -q -p no:cacheprovider[0m
+  [2m[  76.1s][0m   [32m→ ........................................................................ [ 21%][0m
+  [2m[  77.0s][0m [1;36m🔧 run_command[0m [37mgit status --short && git diff --stat[0m
+  [2m[  77.1s][0m   [32m→  M src/requests/models.py[0m
+  [2m[  77.4s][0m [36m🤖 submit_patch[0m
+  [2m[  77.4s][0m   [2m→ submit_patch: {"status": "ok", "patch_size": 739, "files_changed": 1}[0m
+  [2m[  82.6s][0m [1;32m✅ Agent finished:[0m [2mThe issue was that `prepare_body` in `src/requests/models.py` relied solely on [0m
+[2m`isinstance(data, Iterable)` to detect streamed bodies. This failed for file-like objects that proxy their interface [0m
+[2mthro...[0m
