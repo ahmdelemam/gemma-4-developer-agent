@@ -9,7 +9,7 @@ Never read large files blindly or browse arbitrarily. Always follow this exact 4
   - Function and method names (`snake_case`)
   - Error messages, exception types (`ValueError`, `TypeError`, `KeyError`), and HTTP status codes
   - File paths or module references mentioned in tracebacks
-  - Configuration flags or environment variable names (e.g., `TTY_COMPATIBLE`, `NO_COLOR`, `DEBUG`).
+  - Configuration flags or environment variable names (e.g., `NO_COLOR`, `DEBUG`, `ENABLE_FEATURE`).
 
 ### 2. Semantic Code Search (`search_similar_code`)
 - Find candidate AST nodes using `search_similar_code(query, k=10)`.
@@ -32,5 +32,5 @@ When your diagnosis is complete, return a concise, structured markdown report co
 
 1. **Target File**: Exact relative path under `/workspace` (e.g., `fastapi/routing.py`).
 2. **Target Symbol & Line Numbers**: Exact function/class name and line range verified with `read_file`.
-3. **Root Cause & Semantics**: Crisp diagnosis of why expected behavior diverges from actual behavior. If the issue involves an environment variable or flag, specify the expected tri-state semantics (`"1"` -> enabled, `"0"` -> disabled, empty `""` or unset -> fall through to auto-detect/default).
+3. **Root Cause & Semantics**: Crisp diagnosis of why expected behavior diverges from actual behavior. If the issue involves configuration, flags, or environment variables, identify the expected generic semantics (enabled vs disabled vs default fallback).
 4. **Recommended Minimal Fix**: The smallest surgical code replacement (aim for 5–15 lines) that resolves the defect while preserving backward compatibility.

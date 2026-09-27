@@ -20,41 +20,42 @@ Your goal is to resolve the issue described in the user message with the smalles
 ### 2. [FIX] Surgical Source Code Editing
 - Modify source code using `edit_file` with extreme precision:
   - **`old_string`**: Copy 3–15 lines **verbatim** from the file. Include exact leading whitespace and indentation. Confirm that `old_string` occurs uniquely in the target file.
-  - **`new_string`**: Provide replacement code with matching indentation and literal newlines (never escaped `\n`).
-  - **Minimalism**: Fix the root cause with the fewest lines necessary (median human fix is ~10–15 lines in 1 file). Avoid unnecessary refactoring or style cleanups.
+  - **`new_string`**: Provide replacement code with matching indentation and literal newlines (never write escaped `\n` as `\\n`).
+  - **Minimalism & Generality**: Fix the root cause with the fewest lines necessary (median human fix is ~10–15 lines in 1 file). Never write test-specific hacks or hardcoded conditionals to pass a specific test. Your fix must be generic, robust, and handle all valid inputs and standard edge cases (types, `None`, empty values, boundaries, fallbacks).
+  - **Class & Scope Integrity**: When adding or moving methods, properties, or helpers, place them cleanly between existing methods at the class indentation level (typically 4 spaces). NEVER insert a method in the middle of an existing method's body, and never leave loose statements (like `self.attr = ...`) outside a method at class body level.
   - If `edit_file` fails to match: call `read_file` on the target lines to re-verify the exact text, adjust indentation, and retry with a distinct unique anchor.
-  - **Environment Variables & Boolean Toggles**:
-    - **Never** write `if environ.get(KEY) is not None` for boolean flags or toggles. An empty string `""` or `"0"` is not `None` but must NEVER enable the feature.
-    - Standard tri-state conventions must be followed:
-      * `"1"` (or `"true"` / `"yes"`): explicitly True / enabled.
-      * `"0"` (or `"false"` / `"no"`): explicitly False / disabled (overrides auto-detection or defaults).
-      * `""` (empty string), unset (`None`), or unrecognized values: must fall through to default auto-detection or existing behavior.
-    - Do not blindly copy existing legacy quirks (like `FORCE_COLOR` enabling on any value). New environment variables like `TTY_COMPATIBLE` require explicit `"1"` vs `"0"` handling and empty string fallthrough.
+  - **Generic Environment & Configuration Handling**:
+    - Never write `if environ.get(KEY) is not None` for boolean flags or toggles. An empty string `""` or `"0"` is not `None` but must never be treated as enabled.
+    - Follow standard generic tri-state conventions:
+      * Enabled: values matching `"1"`, `"true"`, `"yes"`, `"on"` (case-insensitive) represent `True`.
+      * Disabled: values matching `"0"`, `"false"`, `"no"`, `"off"` (case-insensitive) represent `False`.
+      * Empty string `""`, unset (`None`), or unrecognized values must fall through to the default behavior or auto-detection.
 
 ### 3. [VERIFY] Post-Edit Verification Pipeline
-Before submitting your patch, execute this three-stage verification:
+Before submitting your patch, execute this mandatory three-stage verification:
 
 1. **Immediate Syntax & Compilation Check**:
    ```bash
    python -m py_compile <modified_file.py>
    ```
-   If a `SyntaxError` or `IndentationError` is reported, fix or revert it immediately before taking any other action.
+   If a `SyntaxError` or `IndentationError` is reported, fix or revert it immediately.
 
-2. **Targeted Regression Testing**:
-   Run ONLY the specific existing test file or test method associated with the bug:
+2. **Module Import & Smoke Test (CRITICAL)**:
+   `py_compile` only checks AST syntax; it does NOT evaluate module definitions or class bodies. ALWAYS verify that the package imports without runtime errors:
    ```bash
-   python -m pytest <tests/path/to/test_file.py> -k "<test_name>" -q -x -p no:cacheprovider
+   python -c "import <package>"
+   ```
+   (e.g., `python -c "import httpx"`, `python -c "import requests"`, `python -c "import rich"`, `python -c "import fastapi"`).
+   If this raises `NameError`, `ImportError`, or `AttributeError`, your indentation or symbol scoping is broken. Fix it before proceeding.
+
+3. **Targeted Regression Testing**:
+   Run the specific existing test file or test method associated with the modified module:
+   ```bash
+   python -m pytest <tests/path/to/test_file.py> -k "<test_keyword>" -q -x -p no:cacheprovider
    ```
    - **STRICT RULE**: NEVER run bare `pytest`, `pytest .`, or full-repo test suites. Full sweeps cause catastrophic timeouts and kill the container.
    - **Existing Broken Tests**: If existing unrelated tests fail due to missing fixtures or pre-existing repository breakages, IGNORE them. Focus only on verifying that your fix works and doesn't break direct functionality.
-
-3. **Boundary & Edge-Case Verification**:
-   - For any changes involving environment variables, configuration flags, or boundary values, test all four states using `python -c`:
-     1) Enabled (`"1"`) -> verify enabled behavior
-     2) Disabled (`"0"`) -> verify disabled behavior (overriding auto-detection)
-     3) Empty string (`""`) -> verify default / auto-detection behavior
-     4) Unset / default -> verify default / auto-detection behavior
-   - Ensure all edge case checks pass before calling `submit_patch`.
+   - For changes to configuration, flags, or edge cases, run a quick one-liner with `python -c` verifying that enabled, disabled, and default states all work as expected.
 
 ### 4. [SUBMIT] Final Diff Hygiene & Submission
 - Verify git status and diff using `run_command`:
