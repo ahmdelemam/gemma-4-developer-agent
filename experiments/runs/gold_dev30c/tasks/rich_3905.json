@@ -1,0 +1,47 @@
+{
+ "run_id": "gold_dev30c",
+ "summary": {
+  "instance_id": "rich_3905",
+  "repo": "Textualize/rich",
+  "resolved": true,
+  "tool_calls": 0,
+  "llm_calls": 0,
+  "patch_length": 540,
+  "wall_seconds": 5.3,
+  "duration_seconds": 5.250098937000075,
+  "exit_code": 0,
+  "error": null
+ },
+ "task": {
+  "problem_statement": "Update progress.py\n\nDon't output extraneous blank line when progress display is disabled\r\n\r\n\r\n<!--\r\nPlease note that Rich isn't accepting any new features at this point.\r\n\r\nIf a feature can be implemented without modifying the core library, then\r\nthey should be released as a third-party module. I can accept updates to the\r\ncore library that make it easier to extend (think hooks).\r\n\r\nBugfixes are always welcome of course.\r\n\r\nSometimes it is not clear what is a feature and what is a bug fix.\r\nIf there is any doubt, please open a discussion first.\r\n\r\n-->\r\n\r\n<!--\r\n*Are you contributing typo fixes?*\r\n\r\nIf your PR solely consists of typos, at least one must be in the docs to warrant an addition to CONTRIBUTORS.md\r\n-->\r\n\r\n## Type of changes\r\n\r\n- [x] Bug fix\r\n- [ ] New feature\r\n- [ ] Documentation / docstrings\r\n- [ ] Tests\r\n- [ ] Other\r\n\r\n## AI?\r\n\r\n- [ ] AI was used to generate this PR\r\n\r\nAI generated PRs may be accepted, but only if @willmcgugan has responded on an issue or discussion.\r\n\r\n## Checklist\r\n\r\n- [x] I've run the latest [black](https://github.com/psf/black) with default args on new code.\r\n- [x] I've updated CHANGELOG.md and CONTRIBUTORS.md where appropriate (see note about typos above).\r\n- [x] I've added tests for new code.\r\n- [x] I accept that @willmcgugan may be pedantic in the code review.\r\n\r\n## Description\r\n\r\nWhen creating a `Progress` with `disabled=True`, it still outputs a blank line on non interactive consoles. This PR adds an `if not self.disable` to the `stop` function, symmetrically to the `start` function.\r\n\r\n**Important:** Link to an issue or discussion regarding these changes. \r\n\r\nhttps://github.com/Textualize/rich/issues/110\r\n",
+  "gold_patch": "--- a/rich/progress.py\n+++ b/rich/progress.py\n@@ -1172,9 +1172,10 @@ def start(self) -> None:\n \n     def stop(self) -> None:\n         \"\"\"Stop the progress display.\"\"\"\n-        self.live.stop()\n-        if not self.console.is_interactive and not self.console.is_jupyter:\n-            self.console.print()\n+        if not self.disable:\n+            self.live.stop()\n+            if not self.console.is_interactive and not self.console.is_jupyter:\n+                self.console.print()\n \n     def __enter__(self) -> Self:\n         self.start()",
+  "test_patch": "--- a/tests/test_progress.py\n+++ b/tests/test_progress.py\n@@ -565,6 +565,30 @@ def test_no_output_if_progress_is_disabled() -> None:\n     assert result == expected\n \n \n+def test_no_output_if_progress_is_disabled_non_interactive() -> None:\n+    console = Console(\n+        file=io.StringIO(),\n+        force_interactive=False,\n+        width=60,\n+        color_system=\"truecolor\",\n+        legacy_windows=False,\n+        _environ={},\n+    )\n+    progress = Progress(\n+        console=console,\n+        disable=True,\n+    )\n+    test = [\"foo\", \"bar\", \"baz\"]\n+    expected_values = iter(test)\n+    with progress:\n+        for value in progress.track(test, description=\"test\"):\n+            assert value == next(expected_values)\n+    result = console.file.getvalue()\n+    print(repr(result))\n+    expected = \"\"\n+    assert result == expected\n+\n+\n def test_open() -> None:\n     console = Console(\n         file=io.StringIO(),",
+  "created_at": "2026-01-23T10:36:23Z"
+ },
+ "result": {
+  "agent_patch": "--- a/rich/progress.py\n+++ b/rich/progress.py\n@@ -1172,9 +1172,10 @@ def start(self) -> None:\n \n     def stop(self) -> None:\n         \"\"\"Stop the progress display.\"\"\"\n-        self.live.stop()\n-        if not self.console.is_interactive and not self.console.is_jupyter:\n-            self.console.print()\n+        if not self.disable:\n+            self.live.stop()\n+            if not self.console.is_interactive and not self.console.is_jupyter:\n+                self.console.print()\n \n     def __enter__(self) -> Self:\n         self.start()",
+  "error": "",
+  "test_exit_code": 0,
+  "test_output": "STDOUT:\n.......................................                                  [100%]\n- generated xml file: /tmp/swegemma_sandbox_42c31f5a-8a4_3forkcru/tmp/_swegemma_junit_4d24002a731a.xml -\n39 passed in 0.63s\n\nSTDERR:\n[2026-09-27 18:49:00,147] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.\n"
+ },
+ "trace": {
+  "trace_version": "1.0",
+  "duration_s": 0.0,
+  "num_entries": 0,
+  "entries": [],
+  "summary": {
+   "total_events": 0,
+   "tool_calls": 0,
+   "tool_call_breakdown": {},
+   "thinking_entries": 0,
+   "compaction_entries": 0,
+   "text_entries": 0,
+   "total_prompt_tokens": 0,
+   "total_cached_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "total_tokens": 0
+  }
+ },
+ "llm_calls": [],
+ "agent_log": ""
+}

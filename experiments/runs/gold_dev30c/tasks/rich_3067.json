@@ -1,0 +1,47 @@
+{
+ "run_id": "gold_dev30c",
+ "summary": {
+  "instance_id": "rich_3067",
+  "repo": "Textualize/rich",
+  "resolved": true,
+  "tool_calls": 0,
+  "llm_calls": 0,
+  "patch_length": 567,
+  "wall_seconds": 4.9,
+  "duration_seconds": 4.8953474679999545,
+  "exit_code": 0,
+  "error": null
+ },
+ "task": {
+  "problem_statement": "Allow tilde in URL (fixes #3057)\n\nThis PR fixes #3057.\r\n\r\n## Type of changes\r\n\r\n- [X] Bug fix\r\n- [ ] New feature\r\n- [ ] Documentation / docstrings\r\n- [x] Tests\r\n- [ ] Other\r\n\r\n## Checklist\r\n\r\n- [x] I've run the latest [black](https://github.com/psf/black) with default args on new code.\r\n- [X] I've updated CHANGELOG.md and CONTRIBUTORS.md where appropriate.\r\n- [x] I've added tests for new code.\r\n- [X] I accept that @willmcgugan may be pedantic in the code review.\r\n\r\n## Description\r\n\r\nPlease describe your changes here. If this fixes a bug, please link to the issue, if possible.\r\n",
+  "gold_patch": "--- a/rich/highlighter.py\n+++ b/rich/highlighter.py\n@@ -98,7 +98,7 @@ class ReprHighlighter(RegexHighlighter):\n             r\"(?P<number>(?<!\\w)\\-?[0-9]+\\.?[0-9]*(e[-+]?\\d+?)?\\b|0x[0-9a-fA-F]*)\",\n             r\"(?P<path>\\B(/[-\\w._+]+)*\\/)(?P<filename>[-\\w._+]*)?\",\n             r\"(?<![\\\\\\w])(?P<str>b?'''.*?(?<!\\\\)'''|b?'.*?(?<!\\\\)'|b?\\\"\\\"\\\".*?(?<!\\\\)\\\"\\\"\\\"|b?\\\".*?(?<!\\\\)\\\")\",\n-            r\"(?P<url>(file|https|http|ws|wss)://[-0-9a-zA-Z$_+!`(),.?/;:&=%#]*)\",\n+            r\"(?P<url>(file|https|http|ws|wss)://[-0-9a-zA-Z$_+!`(),.?/;:&=%#~]*)\",\n         ),\n     ]\n ",
+  "test_patch": "--- a/tests/test_highlighter.py\n+++ b/tests/test_highlighter.py\n@@ -133,6 +133,16 @@ def test_wrong_type():\n     (\" https://example.org \", [Span(1, 20, \"repr.url\")]),\n     (\" http://example.org \", [Span(1, 19, \"repr.url\")]),\n     (\" http://example.org/index.html \", [Span(1, 30, \"repr.url\")]),\n+    (\" http://example.org/index.html#anchor \", [Span(1, 37, \"repr.url\")]),\n+    (\n+        \" http://example.org/index.html?param1=value1 \",\n+        [\n+            Span(31, 37, \"repr.attrib_name\"),\n+            Span(38, 44, \"repr.attrib_value\"),\n+            Span(1, 44, \"repr.url\"),\n+        ],\n+    ),\n+    (\" http://example.org/~folder \", [Span(1, 27, \"repr.url\")]),\n     (\"No place like 127.0.0.1\", [Span(14, 23, \"repr.ipv4\")]),\n     (\"''\", [Span(0, 2, \"repr.str\")]),\n     (\"'hello'\", [Span(0, 7, \"repr.str\")]),",
+  "created_at": "2023-07-31T09:53:03Z"
+ },
+ "result": {
+  "agent_patch": "--- a/rich/highlighter.py\n+++ b/rich/highlighter.py\n@@ -98,7 +98,7 @@ class ReprHighlighter(RegexHighlighter):\n             r\"(?P<number>(?<!\\w)\\-?[0-9]+\\.?[0-9]*(e[-+]?\\d+?)?\\b|0x[0-9a-fA-F]*)\",\n             r\"(?P<path>\\B(/[-\\w._+]+)*\\/)(?P<filename>[-\\w._+]*)?\",\n             r\"(?<![\\\\\\w])(?P<str>b?'''.*?(?<!\\\\)'''|b?'.*?(?<!\\\\)'|b?\\\"\\\"\\\".*?(?<!\\\\)\\\"\\\"\\\"|b?\\\".*?(?<!\\\\)\\\")\",\n-            r\"(?P<url>(file|https|http|ws|wss)://[-0-9a-zA-Z$_+!`(),.?/;:&=%#]*)\",\n+            r\"(?P<url>(file|https|http|ws|wss)://[-0-9a-zA-Z$_+!`(),.?/;:&=%#~]*)\",\n         ),\n     ]\n ",
+  "error": "",
+  "test_exit_code": 0,
+  "test_output": "STDOUT:\n........................................................................ [ 87%]\n..........                                                               [100%]\n- generated xml file: /tmp/swegemma_sandbox_f618fceb-f94_37wkzl6j/tmp/_swegemma_junit_f718c8633c9d.xml -\n82 passed in 0.19s\n\nSTDERR:\n[2026-09-27 18:50:56,258] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.\n"
+ },
+ "trace": {
+  "trace_version": "1.0",
+  "duration_s": 0.0,
+  "num_entries": 0,
+  "entries": [],
+  "summary": {
+   "total_events": 0,
+   "tool_calls": 0,
+   "tool_call_breakdown": {},
+   "thinking_entries": 0,
+   "compaction_entries": 0,
+   "text_entries": 0,
+   "total_prompt_tokens": 0,
+   "total_cached_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "total_tokens": 0
+  }
+ },
+ "llm_calls": [],
+ "agent_log": ""
+}

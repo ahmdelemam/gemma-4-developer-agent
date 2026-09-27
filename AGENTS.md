@@ -23,5 +23,6 @@ Library code shared by these scripts lives in `src/` (for example `src/eval/`), 
 ## Other rules
 
 - `agent/` is the exact submission tree; only files that `agent/agent.yaml` references are packed.
-- Never commit competition data (`data/`), run outputs (`experiments/runs/`, `experiments/scores/`),
-  `.env`, or credentials.
+- Never commit competition data (`data/`), `.env`, or credentials.
+- Eval runs (`experiments/runs/`) and score snapshots (`experiments/scores/`) are committed so both
+  of us can compare runs; local analysis reports (`experiments/analysis/`) are not.
