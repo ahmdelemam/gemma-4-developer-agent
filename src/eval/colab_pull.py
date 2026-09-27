@@ -145,7 +145,7 @@ def sync_run_dir(session: str, progress: dict, root: Path | None = None) -> bool
 
 
 def sync_in_background(session: str, progress: dict, root: Path | None = None) -> None:
-    """Fire-and-forget mid-run sync for the score page and colab_follow."""
+    """Fire-and-forget mid-run sync for the score page and `colab.py follow`."""
     if _lock.locked():
         return
 

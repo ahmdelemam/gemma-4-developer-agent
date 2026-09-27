@@ -5,10 +5,10 @@
 ## Auth
 
 ```bash
-python scripts/colab_auth_status.py
+python scripts/colab.py auth
 ```
 
-If that prints `COLAB_AUTH=needed`, mint Application Default Credentials in a local terminal (browser login), using this repo's Cloud SDK:
+If that says you are not logged in, mint Application Default Credentials in a local terminal (browser login), using this repo's Cloud SDK:
 
 ```bash
 export PATH="$PWD/vendor/google-cloud-sdk/bin:$PATH"
@@ -17,15 +17,18 @@ gcloud auth application-default login --scopes=openid,https://www.googleapis.com
 
 Do not run `colab new` when `gemma-eval` is already listed. A new session spends compute units.
 
-## Sync only what changed
-
-The seven-task dataset (~900MB of snapshots, graphs, embeddings, and wheels) stays on the VM after the first upload. Later evals use `rsync` over `colab ssh` and send only the agent tree and the two runner scripts:
+## Launch a run
 
 ```bash
-python scripts/colab_start_full.py
+python scripts/colab.py launch --run-id v1_dev30 --desc "v1 prompt" --agent agent --tasks experiments/dev30.txt [--data kaggle|drive] [--new]
 ```
 
-If `colab_run_eval.py` is already running, that command syncs the agent and does not start a second eval. The Colab editor extension attaches a notebook to this same VM. It is not the path for the dataset; the kernel API has been returning HTTP 404, so file sync stays on the CLI SSH tunnel.
+`launch` uses only `colab upload` and `colab exec` (no ssh/rsync, so it also works on Windows). It uploads the agent, `colab_run_eval.py`, `colab_bootstrap.sh` and a `run.env`, then starts the bootstrap in the background. It refuses to start while an eval or its bootstrap is running. `--tasks` takes a file, a comma list, or `ALL`.
+
+- `--data kaggle` (default): the VM downloads only the selected tasks' files from the competition with the Kaggle API and skips files it already has. The small task wheels go up from `data/wheels` in one archive. Needs the competition data locally in `data/` (for file sizes and wheels).
+- `--data drive`: reads the data from Google Drive; run `colab drivemount -s gemma-eval` first.
+
+The bootstrap pins vllm 0.19.1, transformers 5.13.1, tokenizers 0.22.2 and prometheus-fastapi-instrumentator 8.1.0 from the Kaggle wheelhouse; a fresh Colab image ships newer versions that break vLLM 0.19.1.
 
 ## Watch the run
 
@@ -56,8 +59,9 @@ What you see:
 The same one-line progress in a terminal:
 
 ```bash
-python scripts/colab_follow.py          # until phase is done
-python scripts/colab_follow.py --once   # one poll
+python scripts/colab.py follow          # until phase is done, then saves /content/results locally
+python scripts/colab.py follow --once   # one poll
+python scripts/colab.py pull            # save /content/results to experiments/runs/<run_id>/ now
 ```
 
 A task line looks like `task 2/7 requests_7505 resolved_so_far=1`. The seven-task gate is at least 2 resolved.

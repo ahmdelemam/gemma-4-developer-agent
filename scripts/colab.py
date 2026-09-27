@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
-"""Start one eval run on the Colab VM, reading the dataset from Kaggle or Google Drive.
+"""Colab eval CLI: the one entry point for running evals on the Colab VM.
 
-Works on Windows (no ssh/rsync): uses `colab upload` and `colab exec` only.
+    python scripts/colab.py launch --run-id v1_dev30 --desc "v1 prompt" --agent agent \
+        --tasks experiments/dev30.txt [--data kaggle|drive] [--new]
+    python scripts/colab.py follow [--once]   # print progress until the run ends, then save it
+    python scripts/colab.py pull [--force]    # copy /content/results to experiments/runs/<run_id>/
+    python scripts/colab.py auth              # check the colab CLI login and list sessions
 
-    python scripts/colab_launch.py --run-id v1_dev20 --desc "v1 prompt, 6 min" \
-        --agent agent --tasks experiments/dev20.txt [--data kaggle|drive] [--new]
+The dashboard is separate: python scripts/colab_ui.py -> http://127.0.0.1:8765 (/debug).
+Works on Windows and macOS (no ssh/rsync): uses `colab upload` and `colab exec` only.
 
---data kaggle (default): the VM downloads only the selected tasks' files from the competition
-with the Kaggle API; no Drive mount needed. Results stay on the VM at /content/results/.
---data drive: needs `colab drivemount` first; results also land in MyDrive/gemma/runs/<run-id>/
-(synced to G:/My Drive/gemma/runs). The score page reads both.
+launch --data kaggle (default): the VM downloads only the selected tasks' files from the
+competition with the Kaggle API; no Drive mount needed. Results stay on the VM at
+/content/results/ until `follow`, `pull` or the dashboard copies them to experiments/runs/.
+launch --data drive: needs `colab drivemount` first; results also land in
+MyDrive/gemma/runs/<run-id>/ (synced to G:/My Drive/gemma/runs).
 """
 from __future__ import annotations
 
@@ -28,7 +33,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from eval.colab_progress import colab_auth, colab_bin  # noqa: E402
+from eval.colab_progress import SESSION, colab_auth, colab_bin, download_progress, scores_dir, snapshot  # noqa: E402
+from eval.colab_pull import already_pulled, pull_results, runs_root  # noqa: E402
 
 DRIVE_DATA = "/content/drive/MyDrive/gemma/gemma-swe-competition/data"
 DRIVE_RUNS = "/content/drive/MyDrive/gemma/runs"
@@ -97,18 +103,7 @@ def kaggle_manifest(ids: list[str]) -> list[str]:
     return [f"{rel}\t{(LOCAL_DATA / rel).stat().st_size}" for rel in dict.fromkeys(files)]
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--run-id", required=True)
-    ap.add_argument("--desc", default="")
-    ap.add_argument("--agent", default="agent", help="submission dir to evaluate")
-    ap.add_argument("--tasks", default="experiments/dev20.txt", help="file with one instance id per line, or comma list")
-    ap.add_argument("--session", default=os.environ.get("COLAB_SESSION", "gemma-eval"))
-    ap.add_argument("--gpu", default="A100")
-    ap.add_argument("--data", choices=("kaggle", "drive"), default="kaggle", help="where the VM gets task data")
-    ap.add_argument("--new", action="store_true", help="create the session if it does not exist (spends compute units)")
-    args = ap.parse_args()
-
+def cmd_launch(args: argparse.Namespace) -> int:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", args.run_id):
         raise SystemExit("run id: letters, digits, _ . - only")
     agent_dir = (ROOT / args.agent).resolve()
@@ -137,7 +132,7 @@ def main() -> int:
 
     running = colab(["exec", "-s", args.session], stdin=(
         "import subprocess\n"
-        "out = subprocess.run('ps -eo cmd | grep -v grep | grep -cE \"colab_run_eval.py|colab_bootstrap_drive.sh\"', shell=True, capture_output=True, text=True).stdout.strip()\n"
+        "out = subprocess.run('ps -eo cmd | grep -v grep | grep -cE \"colab_run_eval.py|colab_bootstrap.sh\"', shell=True, capture_output=True, text=True).stdout.strip()\n"
         "print('EVAL_RUNNING=' + out)\n"
     ))
     if "EVAL_RUNNING=0" not in running:
@@ -173,7 +168,7 @@ def main() -> int:
             (tmp_dir / "run.env", "/content/run.env"),
             (token_file, "/content/.kt"),
             (ROOT / "scripts" / "colab_run_eval.py", "/content/colab_run_eval.py"),
-            (ROOT / "scripts" / "colab_bootstrap_drive.sh", "/content/colab_bootstrap_drive.sh"),
+            (ROOT / "scripts" / "colab_bootstrap.sh", "/content/colab_bootstrap.sh"),
         ]
         if manifest:
             (tmp_dir / "kaggle_files.txt").write_text("\n".join(manifest) + "\n", encoding="utf-8", newline="\n")
@@ -193,20 +188,111 @@ def main() -> int:
         "shutil.move('/content/.kt', '/root/.kaggle/token'); os.chmod('/root/.kaggle/token', 0o600)\n"
         "shutil.rmtree('/content/agent', ignore_errors=True)\n"
         "tarfile.open('/content/agent.tgz').extractall('/content')\n"
-        "for p in ('/content/colab_bootstrap_drive.sh', '/content/run.env'):\n"
+        "for p in ('/content/colab_bootstrap.sh', '/content/run.env'):\n"
         "    b = open(p, 'rb').read().replace(b'\\r\\n', b'\\n'); open(p, 'wb').write(b)\n"
         "os.makedirs('/content/results', exist_ok=True)\n"
         "if os.path.exists('/content/results/progress.json'): os.remove('/content/results/progress.json')\n"
         "log = open('/content/results/bootstrap.log', 'w')\n"
-        "subprocess.Popen(['bash', '/content/colab_bootstrap_drive.sh'], stdout=log, stderr=subprocess.STDOUT, start_new_session=True, cwd='/content')\n"
+        "subprocess.Popen(['bash', '/content/colab_bootstrap.sh'], stdout=log, stderr=subprocess.STDOUT, start_new_session=True, cwd='/content')\n"
         "print('STARTED')\n"
     ))
     if "STARTED" not in started:
         print(started)
         return 1
     print(f"run {args.run_id} started on {args.session} with {len(ids)} tasks")
-    print("watch: python scripts/colab_ui.py  ->  http://127.0.0.1:8765")
+    print("watch: python scripts/colab.py follow   or   python scripts/colab_ui.py -> http://127.0.0.1:8765")
     return 0
+
+
+def _shown(snap: dict) -> str:
+    if snap.get("error") and not snap.get("progress"):
+        return str(snap["error"])
+    if snap.get("error"):
+        return f"{snap['line']} ({snap['error']})"
+    return str(snap.get("line") or "waiting for progress.json")
+
+
+def cmd_follow(args: argparse.Namespace) -> int:
+    """Print progress until the run ends, then copy /content/results locally. No GPU is allocated."""
+    last = None
+    while True:
+        snap = snapshot(session=args.session)
+        line = _shown(snap)
+        if line != last:
+            print(line, flush=True)
+            last = line
+        progress = snap.get("progress") or {}
+        phase = progress.get("phase")
+        if phase in ("done", "error") and not snap.get("notice") and not already_pulled(progress):
+            print("saving /content/results locally ...", flush=True)
+            try:
+                dest = pull_results(args.session, progress)
+                print(f"saved to {dest}" if dest else "already saved", flush=True)
+            except Exception as exc:
+                print(f"save failed ({exc}); retry: python scripts/colab.py pull", flush=True)
+        if phase == "done" and snap.get("ok"):
+            return 0
+        if args.once:
+            return 0 if snap.get("ok") else 1
+        time.sleep(5)
+
+
+def cmd_pull(args: argparse.Namespace) -> int:
+    """Copy /content/results into experiments/runs/<run_id>/; run it before `colab stop`."""
+    progress, error = download_progress(scores_dir(), args.session)
+    if not progress:
+        raise SystemExit(f"no progress.json on {args.session}: {error}")
+    if args.force:
+        (runs_root() / progress.get("run_id", "") / "vm" / ".pulled").unlink(missing_ok=True)
+    print(f"run {progress.get('run_id')} phase {progress.get('phase')}: saving /content/results ...", flush=True)
+    dest = pull_results(args.session, progress)
+    print(f"saved to {dest}" if dest else "already saved (use --force to pull again)")
+    return 0
+
+
+def cmd_auth(args: argparse.Namespace) -> int:
+    """Check the colab CLI login without allocating a GPU."""
+    print("colab", colab_bin(ROOT), "auth", colab_auth(ROOT))
+    out = colab(["sessions"], check=False, attempts=1, timeout=30)
+    if "authoriz" in out.lower():
+        print("Not logged in. macOS/Linux with gcloud: gcloud auth application-default login "
+              "--scopes=openid,https://www.googleapis.com/auth/cloud-platform,"
+              "https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory\n"
+              "Otherwise run any `colab` command once and finish its browser login.")
+        return 1
+    print(out or "no sessions")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Colab eval CLI (launch, follow, pull, auth)")
+    ap.add_argument("--session", default=os.environ.get("COLAB_SESSION", SESSION))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    launch = sub.add_parser("launch", help="start an eval run on the VM")
+    launch.add_argument("--run-id", required=True)
+    launch.add_argument("--desc", default="")
+    launch.add_argument("--agent", default="agent", help="submission dir to evaluate")
+    launch.add_argument("--tasks", default="experiments/dev20.txt",
+                        help="file with one instance id per line, a comma list, or ALL")
+    launch.add_argument("--gpu", default="A100")
+    launch.add_argument("--data", choices=("kaggle", "drive"), default="kaggle", help="where the VM gets task data")
+    launch.add_argument("--new", action="store_true",
+                        help="create the session if it does not exist (spends compute units)")
+    launch.set_defaults(func=cmd_launch)
+
+    follow = sub.add_parser("follow", help="print progress until the run ends, then save the results")
+    follow.add_argument("--once", action="store_true", help="print one status line and exit")
+    follow.set_defaults(func=cmd_follow)
+
+    pull = sub.add_parser("pull", help="copy /content/results to experiments/runs/<run_id>/")
+    pull.add_argument("--force", action="store_true", help="pull again even if already saved")
+    pull.set_defaults(func=cmd_pull)
+
+    sub.add_parser("auth", help="check the colab login and list sessions").set_defaults(func=cmd_auth)
+
+    args = ap.parse_args()
+    return args.func(args)
 
 
 if __name__ == "__main__":
