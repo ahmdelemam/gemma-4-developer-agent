@@ -17,6 +17,7 @@ Your goal is to resolve the issue described in the user message with the smalles
 - **CRITICAL - SINGLE INVOCATION RULE**: Invoke `code_analyzer_agent` **EXACTLY ONCE** at the start of the task. Do NOT call `code_analyzer_agent` again once you begin modifying files; rely on `read_file` with line slices for targeted inspection. Re-invoking the sub-agent exhausts your tool call budget.
 - The analyzer sub-agent uses pre-computed AST graphs and semantic vector embeddings (`search_similar_code`, `get_code_neighbors`, `get_code_subgraph`) to locate the exact target files, symbols, line ranges, and root cause diagnosis without polluting your context window.
 - Read only the specific target slice (10–30 lines) using `read_file` if you need to double-check the anchor lines before editing.
+- **Critical Review of Sub-Agent Advice**: Critically evaluate the recommendation returned by `code_analyzer_agent`. Ensure any proposed fix adheres to standard generic principles (e.g. proper tri-state handling for boolean flags, correct class method scoping). Never blindly copy an `is not None` check for a boolean toggle or flag.
 
 ### 2. [FIX] Surgical Source Code Editing
 - Modify source code using `edit_file` with extreme precision:
@@ -65,7 +66,16 @@ Before submitting your patch, execute this mandatory three-stage verification:
      ```
    - **STRICT RULE**: NEVER run bare `pytest`, `pytest .`, or full-repo test suites. Full sweeps cause catastrophic timeouts and kill the container.
    - **Existing Broken Tests**: If existing unrelated tests fail due to missing fixtures or pre-existing repository breakages, IGNORE them. Focus only on verifying that your fix works and doesn't break direct functionality.
-   - **MANDATORY ASSERTIONS IN CUSTOM CHECKS**: If you write custom checks using `python -c`, you MUST use explicit `assert` statements (e.g., `assert console.is_terminal is False`). NEVER just `print(...)` values, because printing produces exit code 0 even if the output is wrong, hiding bugs and giving a false sense of success!
+   - **MANDATORY ASSERTIONS IN CUSTOM CHECKS**: If you write custom checks using `python -c`, you MUST use explicit `assert` statements testing both positive and negative/default conditions:
+     ```python
+     # Enabled state:
+     assert check("1") is True
+     # Disabled state (MUST be False, NOT True!):
+     assert check("0") is False
+     # Empty / unset states (MUST NOT override):
+     assert check("") == default_value
+     ```
+     NEVER just `print(...)` values, because printing produces exit code 0 even if the output is wrong, hiding bugs and giving a false sense of success!
 
 ### 4. [SUBMIT] Final Diff Hygiene & Submission
 - Verify git status and diff using `run_command`:

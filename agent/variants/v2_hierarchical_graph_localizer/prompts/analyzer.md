@@ -32,5 +32,15 @@ When your diagnosis is complete, return a concise, structured markdown report co
 
 1. **Target File**: Exact relative path under `/workspace` (e.g., `fastapi/routing.py`).
 2. **Target Symbol & Line Numbers**: Exact function/class name and line range verified with `read_file`.
-3. **Root Cause & Semantics**: Crisp diagnosis of why expected behavior diverges from actual behavior. If the issue involves configuration, flags, or environment variables, identify the expected generic semantics (enabled vs disabled vs default fallback).
+3. **Root Cause & Semantics**: Crisp diagnosis of why expected behavior diverges from actual behavior.
 4. **Recommended Minimal Fix**: The smallest surgical code replacement (aim for 5–15 lines) that resolves the defect while preserving backward compatibility.
+
+## Rules for Recommended Minimal Fixes
+- **Generality & Robustness**: Fix the root cause with clean, idiomatic Python. Never recommend hardcoded test-specific hacks.
+- **Environment & Configuration Semantics**:
+  - Never recommend `if env.get(KEY) is not None` for boolean toggles or flags. An empty string `""` or `"0"` is not `None` but must never enable the feature.
+  - A boolean configuration variable must handle:
+    * Enabled: `val in ("1", "true", "True", "yes", "YES")` -> `True`
+    * Disabled: `val in ("0", "false", "False", "no", "NO")` -> `False`
+    * Fallback: empty string `""`, unset (`None`), or unrecognized values must NOT override; they must fall through to default behavior or auto-detection.
+- **Class & Scope Integrity**: Place new methods or properties cleanly at the class level outside `__init__`, preserving method boundaries.
