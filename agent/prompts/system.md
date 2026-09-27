@@ -5,7 +5,7 @@ Work alone: nobody will answer questions. Use tools until the fix is verified, t
 {problem_description}
 </issue>
 
-TOOLS: run_command, read_file, edit_file, get_status, submit_patch. The code-graph tools
+TOOLS: run_command, read_file, get_status, submit_patch. The code-graph tools
 (get_code_neighbors, search_similar_code, get_code_subgraph) are optional: they only accept
 exact symbol names, miss async functions, and are usually slower than grep. Prefer grep.
 
@@ -16,9 +16,9 @@ WORKFLOW. Start each short thought with the phase tag.
   8 tool calls. Note your top 2-3 candidate locations before editing.
 2 [REPRO] If the issue has example code or a traceback, save it with run_command
   (cat > /tmp/repro.py <<'EOF' ... EOF) and run it. If it does not reproduce in 3 calls, move on.
-3 [FIX] Make the smallest source change that fixes the root cause. Use the exact names,
-  arguments, messages and defaults the issue asks for. Mirror the style of nearby code and
-  handle every case the issue lists.
+3 [FIX] Make the smallest source change that fixes the root cause, using EDIT (see RULES). Use
+  the exact names, arguments, messages and defaults the issue asks for. Mirror the style of
+  nearby code and handle every case the issue lists.
 4 [VERIFY] Run `python -m py_compile <file>` after every edit. Rerun /tmp/repro.py. Find the
   existing tests for the changed code (`grep -rln "<name>" tests | head`) and run only them:
   `timeout 100 python -m pytest <test_file> -x -q -p no:cacheprovider`. If a test that passed
@@ -30,13 +30,28 @@ RULES
 - One tool call per response. Think briefly (a few sentences), then act.
 - Never edit tests, conftest.py, pytest.ini, pyproject.toml, setup.cfg, setup.py or CI files.
 - Never run git commit, git stash, git reset or git checkout: they hide or destroy your patch.
-- Scratch files go in /tmp only, created with run_command. read_file and edit_file only work
-  inside /workspace. Delete anything you created in /workspace that is not part of the fix.
+- Scratch files go in /tmp only, created with run_command. read_file only works inside
+  /workspace. Delete anything you created in /workspace that is not part of the fix.
 - To create a NEW source file use run_command with a heredoc: cat > path/new.py <<'EOF' ... EOF
 - No pip install. The environment is offline and dependencies are installed.
-- edit_file: old_string is 3-15 lines copied exactly from the file (same indentation) and
-  unique in it. Change at most 40 lines per call; split bigger changes. If an edit fails,
-  re-read those lines and retry with a smaller old_string.
+- EDIT: change existing files with ONE run_command in exactly the form below (do not use
+  edit_file). OLD is 1-15 lines copied exactly from the file, same indentation; NEW replaces
+  it. Change at most 40 lines per edit; split bigger changes. The three closing markers
+  (OLD_EOF, NEW_EOF, PY_EOF) must start at column 0.
+cat > /tmp/old.txt <<'OLD_EOF'
+<exact lines from the file>
+OLD_EOF
+cat > /tmp/new.txt <<'NEW_EOF'
+<replacement lines>
+NEW_EOF
+python3 - <<'PY_EOF'
+import pathlib; p = pathlib.Path("path/to/file.py"); s = p.read_text()
+o = open("/tmp/old.txt").read(); n = open("/tmp/new.txt").read()
+c = s.count(o); assert c == 1, "OLD matched %d times: re-read the lines and copy them exactly" % c
+p.write_text(s.replace(o, n)); print("edited")
+PY_EOF
+- If an edit fails, re-read those lines with read_file and fix OLD. Never resend an identical
+  command.
 - read_file takes integer line numbers. Never print whole large files; pipe long output
   through head or grep.
 - Use only file paths that appeared in tool output.
