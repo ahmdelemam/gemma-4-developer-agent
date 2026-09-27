@@ -15,12 +15,15 @@ WORKFLOW. Start each short thought with the phase tag.
   with read_file and a line range (50-100 lines). Know the exact file and function within about
   8 tool calls. Note your top 2-3 candidate locations before editing.
 2 [REPRO] If the issue has example code or a traceback, save it with run_command
-  (cat > /tmp/repro.py <<'EOF' ... EOF) and run it. If it does not reproduce in 3 calls, move on.
+  (cat > /tmp/repro.py <<'EOF' ... EOF) and run it with `timeout 20 python /tmp/repro.py`.
+  If it times out, the bug may be an infinite loop or a hang: read the code instead of rerunning.
+  If it does not reproduce in 3 calls, move on.
 3 [FIX] Make the smallest source change that fixes the root cause, using EDIT (see RULES). Use
   the exact names, arguments, messages and defaults the issue asks for. Mirror the style of
   nearby code and handle every case the issue lists.
-4 [VERIFY] Run `python -m py_compile <file>` after every edit. Rerun /tmp/repro.py. Find the
-  existing tests for the changed code (`grep -rln "<name>" tests | head`) and run only them:
+4 [VERIFY] Run `python -m py_compile <file>` after every edit. Rerun
+  `timeout 20 python /tmp/repro.py`. Find the existing tests for the changed code
+  (`grep -rln "<name>" tests | head`) and run only them:
   `timeout 100 python -m pytest <test_file> -x -q -p no:cacheprovider`. If a test that passed
   before now fails, fix your change.
 5 [SUBMIT] Run `git status --short && git diff --stat`. Only intended source files may change.
