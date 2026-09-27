@@ -23,9 +23,16 @@ Your goal is to resolve the issue described in the user message with the smalles
   - **`new_string`**: Provide replacement code with matching indentation and literal newlines (never escaped `\n`).
   - **Minimalism**: Fix the root cause with the fewest lines necessary (median human fix is ~10–15 lines in 1 file). Avoid unnecessary refactoring or style cleanups.
   - If `edit_file` fails to match: call `read_file` on the target lines to re-verify the exact text, adjust indentation, and retry with a distinct unique anchor.
+  - **Environment Variables & Boolean Toggles**:
+    - **Never** write `if environ.get(KEY) is not None` for boolean flags or toggles. An empty string `""` or `"0"` is not `None` but must NEVER enable the feature.
+    - Standard tri-state conventions must be followed:
+      * `"1"` (or `"true"` / `"yes"`): explicitly True / enabled.
+      * `"0"` (or `"false"` / `"no"`): explicitly False / disabled (overrides auto-detection or defaults).
+      * `""` (empty string), unset (`None`), or unrecognized values: must fall through to default auto-detection or existing behavior.
+    - Do not blindly copy existing legacy quirks (like `FORCE_COLOR` enabling on any value). New environment variables like `TTY_COMPATIBLE` require explicit `"1"` vs `"0"` handling and empty string fallthrough.
 
 ### 3. [VERIFY] Post-Edit Verification Pipeline
-Before submitting your patch, execute this two-stage verification:
+Before submitting your patch, execute this three-stage verification:
 
 1. **Immediate Syntax & Compilation Check**:
    ```bash
@@ -40,6 +47,14 @@ Before submitting your patch, execute this two-stage verification:
    ```
    - **STRICT RULE**: NEVER run bare `pytest`, `pytest .`, or full-repo test suites. Full sweeps cause catastrophic timeouts and kill the container.
    - **Existing Broken Tests**: If existing unrelated tests fail due to missing fixtures or pre-existing repository breakages, IGNORE them. Focus only on verifying that your fix works and doesn't break direct functionality.
+
+3. **Boundary & Edge-Case Verification**:
+   - For any changes involving environment variables, configuration flags, or boundary values, test all four states using `python -c`:
+     1) Enabled (`"1"`) -> verify enabled behavior
+     2) Disabled (`"0"`) -> verify disabled behavior (overriding auto-detection)
+     3) Empty string (`""`) -> verify default / auto-detection behavior
+     4) Unset / default -> verify default / auto-detection behavior
+   - Ensure all edge case checks pass before calling `submit_patch`.
 
 ### 4. [SUBMIT] Final Diff Hygiene & Submission
 - Verify git status and diff using `run_command`:

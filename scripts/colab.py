@@ -39,13 +39,24 @@ from eval.colab_pull import already_pulled, pull_results, runs_root  # noqa: E40
 DRIVE_DATA = "/content/drive/MyDrive/gemma/gemma-swe-competition/data"
 DRIVE_RUNS = "/content/drive/MyDrive/gemma/runs"
 LOCAL_DATA = ROOT / "data"
+ENV_FILE = ROOT / ".env"
 
 
-FLAKY = ("Connection was lost", "Timeout waiting for reply")
+def load_env() -> dict[str, str]:
+    env = {}
+    if ENV_FILE.is_file():
+        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                env[k.strip()] = v.strip().strip('"').strip("'")
+    return env
+
+
+FLAKY = ("Connection was lost", "Timeout waiting for reply", "Kernel connect failed")
 
 
 def colab(args: list[str], *, stdin: str | None = None, timeout: float = 180, check: bool = True,
-          attempts: int = 3) -> str:
+          attempts: int = 5) -> str:
     """Run the colab CLI. A fresh VM often drops the kernel connection for its first minute or
     two, so calls are retried; pass attempts=1 for anything that must not run twice."""
     cmd = [colab_bin(ROOT), f"--auth={colab_auth(ROOT)}", *args]
@@ -73,6 +84,22 @@ def colab(args: list[str], *, stdin: str | None = None, timeout: float = 180, ch
 
 def session_exists(name: str) -> bool:
     return f"[{name}]" in colab(["sessions"], check=False)
+
+
+def exec_vm(session: str, code: str) -> str:
+    """Execute python code on the VM, trying `colab exec` first, falling back to SSH if kernel connect fails."""
+    res = colab(["exec", "-s", session], attempts=1, check=False, stdin=code)
+    if "Kernel connect failed" not in res and "colab exec failed" not in res and res.strip():
+        return res
+    bin_path = colab_bin(ROOT)
+    auth = colab_auth(ROOT)
+    proxy = f"{bin_path} --auth={auth} ssh --proxy-mode -s {session}"
+    cmd = [
+        "ssh", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+        "-o", f"ProxyCommand={proxy}", "root@colab", "python3 -",
+    ]
+    proc = subprocess.run(cmd, input=code + "\n", capture_output=True, text=True, timeout=180)
+    return (proc.stdout or "") + (proc.stderr or "")
 
 
 def pack_agent(agent_dir: Path, dest: Path) -> None:
@@ -121,7 +148,7 @@ def cmd_launch(args: argparse.Namespace) -> int:
         else:
             ids = ["ALL"]
     manifest = kaggle_manifest(ids) if args.data == "kaggle" else []
-    token = os.environ.get("KAGGLE_API_TOKEN", "")
+    token = os.environ.get("KAGGLE_API_TOKEN") or load_env().get("KAGGLE_API_TOKEN", "")
     if not token:
         raise SystemExit("KAGGLE_API_TOKEN is not set (needed on the VM to download Gemma weights)")
 
@@ -130,7 +157,7 @@ def cmd_launch(args: argparse.Namespace) -> int:
             raise SystemExit(f"session {args.session} not found; rerun with --new to create a {args.gpu} VM")
         colab(["new", "-s", args.session, "--gpu", args.gpu], timeout=900, attempts=1)
 
-    running = colab(["exec", "-s", args.session], stdin=(
+    running = exec_vm(args.session, (
         "import subprocess\n"
         "out = subprocess.run('ps -eo cmd | grep -v grep | grep -cE \"run_eval.py|colab_bootstrap\"', shell=True, capture_output=True, text=True).stdout.strip()\n"
         "print('EVAL_RUNNING=' + out)\n"
@@ -181,7 +208,7 @@ def cmd_launch(args: argparse.Namespace) -> int:
         for local, remote in uploads:
             colab(["upload", "-s", args.session, str(local), remote], timeout=300)
 
-    started = colab(["exec", "-s", args.session], attempts=1, stdin=(
+    started = exec_vm(args.session, (
         "import os, shutil, subprocess, tarfile\n"
         "os.makedirs('/root/.kaggle', exist_ok=True)\n"
         "shutil.move('/content/.kt', '/root/.kaggle/token'); os.chmod('/root/.kaggle/token', 0o600)\n"
@@ -263,17 +290,18 @@ def cmd_auth(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    env = load_env()
     ap = argparse.ArgumentParser(description="Colab eval CLI (launch, follow, pull, auth)")
-    ap.add_argument("--session", default=os.environ.get("COLAB_SESSION", SESSION))
+    ap.add_argument("--session", default=os.environ.get("COLAB_SESSION", env.get("COLAB_SESSION", SESSION)))
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     launch = sub.add_parser("launch", help="start an eval run on the VM")
     launch.add_argument("--run-id", required=True)
     launch.add_argument("--desc", default="")
     launch.add_argument("--agent", default="agent", help="submission dir to evaluate")
-    launch.add_argument("--tasks", default="experiments/dev20.txt",
+    launch.add_argument("--tasks", default=env.get("EVAL_TASK_IDS", "experiments/dev20.txt"),
                         help="file with one instance id per line, a comma list, or ALL")
-    launch.add_argument("--gpu", default="A100")
+    launch.add_argument("--gpu", default=os.environ.get("COLAB_GPU", env.get("COLAB_GPU", "A100")))
     launch.add_argument("--data", choices=("kaggle", "drive"), default="kaggle", help="where the VM gets task data")
     launch.add_argument("--new", action="store_true",
                         help="create the session if it does not exist (spends compute units)")

@@ -50,6 +50,24 @@ def already_pulled(progress: dict, root: Path | None = None) -> bool:
     return bool(run_id) and marker.is_file() and marker.read_text().strip() == _digest(progress)
 
 
+def _exec_vm(session: str, root: Path, code: str) -> None:
+    try:
+        _colab(["exec", "-s", session], root, stdin=code)
+        return
+    except Exception:
+        pass
+    bin_path = colab_bin(root)
+    auth = colab_auth(root)
+    proxy = f"{bin_path} --auth={auth} ssh --proxy-mode -s {session}"
+    cmd = [
+        "ssh", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+        "-o", f"ProxyCommand={proxy}", "root@colab", "python3 -",
+    ]
+    proc = subprocess.run(cmd, input=code + "\n", capture_output=True, text=True, timeout=180)
+    if proc.returncode != 0:
+        raise RuntimeError(f"ssh exec failed: {proc.stderr[-500:]}")
+
+
 def pull_results(session: str, progress: dict, root: Path | None = None) -> Path | None:
     """Pack /content/results on the VM, download it and unpack it locally. Returns the run dir,
     or None when there is nothing new to pull. Safe to call repeatedly."""
@@ -60,7 +78,7 @@ def pull_results(session: str, progress: dict, root: Path | None = None) -> Path
     with _lock:
         if already_pulled(progress, root):
             return None
-        _colab(["exec", "-s", session], root, stdin=(
+        _exec_vm(session, root, (
             "import os, tarfile\n"
             f"src, big = {REMOTE_RESULTS!r}, []\n"
             f"with tarfile.open({REMOTE_TGZ!r}, 'w:gz') as tar:\n"
