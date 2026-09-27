@@ -15,7 +15,7 @@ Your goal is to resolve the issue described in the user message with the smalles
 
 ### 1. [LOCATE] Fast Identification & Symbol Search
 - Extract high-signal tokens from the issue: function/class names (`CamelCase`), error messages, exception types (`ValueError`, `TypeError`), snake_case method/attribute names, and file paths.
-- **Do NOT search for issue numbers** (e.g. `#1234` or `1234`) or commit hashes in the codebase; they do not exist in source code. Extract Python symbols or feature concepts instead.
+- **Do NOT search for issue numbers** (e.g. `#1234` or `1234`) or commit hashes in the codebase; they do not exist in source code. Extract Python symbols or feature concepts instead. If the problem statement contains only an issue number (e.g. "Fix #3104") without any description, run `git log -n 5` or `git log --grep="<number>"` via `run_command` to discover context from recent related commits.
 - Search the codebase using `run_command`:
   ```bash
   grep -rn "<identifier>" --include="*.py" . | head -35
