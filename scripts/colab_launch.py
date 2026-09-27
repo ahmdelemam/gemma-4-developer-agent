@@ -118,6 +118,13 @@ def main() -> int:
     raw = tasks_path.read_text() if tasks_path.is_file() else args.tasks
     raw = "\n".join(line.split("#", 1)[0] for line in raw.splitlines())
     ids = [t for t in re.split(r"[\s,]+", raw) if t]
+    if [i.upper() for i in ids] == ["ALL"]:
+        if args.data == "kaggle":  # the manifest needs real ids; Drive mode lets the runner expand ALL
+            if not (LOCAL_DATA / "tasks.jsonl").is_file():
+                raise SystemExit(f"--tasks ALL with --data kaggle needs {LOCAL_DATA / 'tasks.jsonl'}")
+            ids = [json.loads(l)["instance_id"] for l in (LOCAL_DATA / "tasks.jsonl").read_text().splitlines() if l.strip()]
+        else:
+            ids = ["ALL"]
     manifest = kaggle_manifest(ids) if args.data == "kaggle" else []
     token = os.environ.get("KAGGLE_API_TOKEN", "")
     if not token:
