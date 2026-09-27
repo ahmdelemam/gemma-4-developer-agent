@@ -49,4 +49,4 @@ When your diagnosis is complete, return a concise, structured markdown report co
         return False  # Explicitly disabled
     # Fall through to existing auto-detection / default logic
     ```
-- **Class & Scope Integrity**: Place new methods or properties cleanly at the class level outside `__init__`, preserving method boundaries.
+- **Class & Scope Integrity**: Place new methods or properties cleanly at the class level outside `__init__`, preserving method boundaries. Never place a `@property` or method inside `__init__` or between attribute assignments; place them alongside other methods (e.g. after `__init__` or near `close()`/`reset()`).

@@ -24,7 +24,10 @@ Your goal is to resolve the issue described in the user message with the smalles
   - **`old_string`**: Copy 3–15 lines **verbatim** from the file. Include exact leading whitespace and indentation. Confirm that `old_string` occurs uniquely in the target file.
   - **`new_string`**: Provide replacement code with matching indentation and literal newlines (never write escaped `\n` as `\\n`).
   - **Minimalism & Generality**: Fix the root cause with the fewest lines necessary (median human fix is ~10–15 lines in 1 file). Never write test-specific hacks or hardcoded conditionals to pass a specific test. Your fix must be generic, robust, and handle all valid inputs and standard edge cases (types, `None`, empty values, boundaries, fallbacks).
-  - **Class & Scope Integrity**: When adding or moving methods, properties, or helpers, place them cleanly between existing methods at the class indentation level (typically 4 spaces). NEVER insert a method in the middle of an existing method's body, and never leave loose statements (like `self.attr = ...`) outside a method at class body level.
+  - **Class & Scope Integrity**:
+    - **Never define methods, helpers, or `@property` inside `__init__` or inside any other method.**
+    - If instance attributes are initialized in `__init__` (e.g. `self.send_keep_alive = True`), do NOT insert a `@property` or method in the middle of `__init__` attribute assignments.
+    - All methods and properties must be defined at the class level (4-space indentation) cleanly AFTER `__init__` or alongside other existing methods (e.g. near `reset()`, `complete()`, or `close()`). Never leave loose statements outside a method at class body level.
   - If `edit_file` fails to match: call `read_file` on the target lines to re-verify the exact text, adjust indentation, and retry with a distinct unique anchor.
   - **Generic Environment & Configuration Handling**:
     - **Never** combine a new boolean toggle into an existing unrelated `if` statement (e.g., never write `if existing_flag is not None or new_flag:`).
