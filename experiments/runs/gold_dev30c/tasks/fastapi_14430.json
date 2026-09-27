@@ -1,0 +1,47 @@
+{
+ "run_id": "gold_dev30c",
+ "summary": {
+  "instance_id": "fastapi_14430",
+  "repo": "fastapi/fastapi",
+  "resolved": true,
+  "tool_calls": 0,
+  "llm_calls": 0,
+  "patch_length": 1057,
+  "wall_seconds": 6.7,
+  "duration_seconds": 6.572733284000151,
+  "exit_code": 0,
+  "error": null
+ },
+ "task": {
+  "problem_statement": "\ud83d\udc1b Fix optional sequence handling with new union syntax from Python 3.10\n\nhttps://github.com/fastapi/fastapi/pull/14297 is only taking one union type into account. I can only recommend using https://github.com/pydantic/typing-inspection for these kind of checks (see https://typing-inspection.pydantic.dev/latest/usage/ for motivation).",
+  "gold_patch": "--- a/fastapi/_compat/v2.py\n+++ b/fastapi/_compat/v2.py\n@@ -17,7 +17,7 @@\n \n from fastapi._compat import may_v1, shared\n from fastapi.openapi.constants import REF_TEMPLATE\n-from fastapi.types import IncEx, ModelNameMap\n+from fastapi.types import IncEx, ModelNameMap, UnionType\n from pydantic import BaseModel, TypeAdapter, create_model\n from pydantic import PydanticSchemaGenerationError as PydanticSchemaGenerationError\n from pydantic import PydanticUndefinedAnnotation as PydanticUndefinedAnnotation\n@@ -381,7 +381,7 @@ def copy_field_info(*, field_info: FieldInfo, annotation: Any) -> FieldInfo:\n \n def serialize_sequence_value(*, field: ModelField, value: Any) -> Sequence[Any]:\n     origin_type = get_origin(field.field_info.annotation) or field.field_info.annotation\n-    if origin_type is Union:  # Handle optional sequences\n+    if origin_type is Union or origin_type is UnionType:  # Handle optional sequences\n         union_args = get_args(field.field_info.annotation)\n         for union_arg in union_args:\n             if union_arg is type(None):",
+  "test_patch": "--- a/tests/test_compat.py\n+++ b/tests/test_compat.py\n@@ -14,7 +14,7 @@\n from pydantic import BaseModel, ConfigDict\n from pydantic.fields import FieldInfo\n \n-from .utils import needs_py_lt_314, needs_pydanticv2\n+from .utils import needs_py310, needs_py_lt_314, needs_pydanticv2\n \n \n @needs_pydanticv2\n@@ -148,6 +148,19 @@ def test_serialize_sequence_value_with_optional_list():\n     assert isinstance(result, list)\n \n \n+@needs_pydanticv2\n+@needs_py310\n+def test_serialize_sequence_value_with_optional_list_pipe_union():\n+    \"\"\"Test that serialize_sequence_value handles optional lists correctly (with new syntax).\"\"\"\n+    from fastapi._compat import v2\n+\n+    field_info = FieldInfo(annotation=list[str] | None)\n+    field = v2.ModelField(name=\"items\", field_info=field_info)\n+    result = v2.serialize_sequence_value(field=field, value=[\"a\", \"b\", \"c\"])\n+    assert result == [\"a\", \"b\", \"c\"]\n+    assert isinstance(result, list)\n+\n+\n @needs_pydanticv2\n def test_serialize_sequence_value_with_none_first_in_union():\n     \"\"\"Test that serialize_sequence_value handles Union[None, List[...]] correctly.\"\"\"",
+  "created_at": "2025-12-02T16:59:38Z"
+ },
+ "result": {
+  "agent_patch": "--- a/fastapi/_compat/v2.py\n+++ b/fastapi/_compat/v2.py\n@@ -17,7 +17,7 @@\n \n from fastapi._compat import may_v1, shared\n from fastapi.openapi.constants import REF_TEMPLATE\n-from fastapi.types import IncEx, ModelNameMap\n+from fastapi.types import IncEx, ModelNameMap, UnionType\n from pydantic import BaseModel, TypeAdapter, create_model\n from pydantic import PydanticSchemaGenerationError as PydanticSchemaGenerationError\n from pydantic import PydanticUndefinedAnnotation as PydanticUndefinedAnnotation\n@@ -381,7 +381,7 @@ def copy_field_info(*, field_info: FieldInfo, annotation: Any) -> FieldInfo:\n \n def serialize_sequence_value(*, field: ModelField, value: Any) -> Sequence[Any]:\n     origin_type = get_origin(field.field_info.annotation) or field.field_info.annotation\n-    if origin_type is Union:  # Handle optional sequences\n+    if origin_type is Union or origin_type is UnionType:  # Handle optional sequences\n         union_args = get_args(field.field_info.annotation)\n         for union_arg in union_args:\n             if union_arg is type(None):",
+  "error": "",
+  "test_exit_code": 0,
+  "test_output": "STDOUT:\n.s.........ss                                                            [100%]\n10 passed, 3 skipped in 0.65s\n\nSTDERR:\n"
+ },
+ "trace": {
+  "trace_version": "1.0",
+  "duration_s": 0.0,
+  "num_entries": 0,
+  "entries": [],
+  "summary": {
+   "total_events": 0,
+   "tool_calls": 0,
+   "tool_call_breakdown": {},
+   "thinking_entries": 0,
+   "compaction_entries": 0,
+   "text_entries": 0,
+   "total_prompt_tokens": 0,
+   "total_cached_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "total_tokens": 0
+  }
+ },
+ "llm_calls": [],
+ "agent_log": ""
+}

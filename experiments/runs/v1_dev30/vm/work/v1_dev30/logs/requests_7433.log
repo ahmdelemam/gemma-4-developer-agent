@@ -1,0 +1,28 @@
+  [2m[   0.0s][0m [1;35m📋 System Prompt:[0m [2mYou are a senior Python engineer. Fix the issue below in the repository at /workspace.[0m
+  [2m[   0.0s][0m [1;36m🎯 Task Prompt:[0m [2mYou are evaluating a software engineering task for repository psf/requests.[0m
+  [2m[   2.2s][0m [1;36m🔧 run_command[0m [37mgrep -rn "prepare_body" src/requests | head -20[0m
+  [2m[   2.2s][0m   [32m→ src/requests/models.py:442:        self.prepare_body(data, files, json)[0m
+  [2m[   3.0s][0m [36m📖 read_file[0m [2m(src/requests/models.py)[0m
+  [2m[   3.0s][0m   [32m✓ {'status': 'ok', 'filepath': 'src/requests/models.py', 'content': '    def prepare_body(\n        self, [0m
+[32mdata: _t.DataTyp…[0m
+  [2m[   9.8s][0m [1;36m🔧 run_command[0m[2m (27 lines)[0m [37mcat > /tmp/repro.py <<'EOF'[0m
+  [2m[  10.1s][0m   [1;31m→ error (exit 0): [0m
+  [2m[  13.3s][0m [36m✏️ edit_file[0m [2m(src/requests/models.py)[0m
+  [2m[  13.3s][0m   [32m✓ {'status': 'ok', 'filepath': 'src/requests/models.py', 'occurrences': 1, 'strategy': 'exact', 'diff': [0m
+[32m'--- a/src/request…[0m
+  [2m[  14.0s][0m [1;36m🔧 run_command[0m [37mpython /tmp/repro.py[0m
+  [2m[  14.2s][0m   [32m→ Headers: {'Transfer-Encoding': 'chunked'}[0m
+  [2m[  14.9s][0m [1;36m🔧 run_command[0m [37mpython -m py_compile src/requests/models.py[0m
+  [2m[  15.0s][0m   [32m🔧 [0m
+  [2m[  15.7s][0m [1;36m🔧 run_command[0m [37mgrep -rln "prepare_body" tests | head -10[0m
+  [2m[  15.7s][0m   [32m→ tests/test_requests.py[0m
+  [2m[  16.7s][0m [1;36m🔧 run_command[0m [37mtimeout 100 python -m pytest tests/test_requests.py -x -q -p no:cacheprovider[0m
+  [2m[  57.4s][0m   [32m→ ........................................................................ [ 21%][0m
+  [2m[  58.0s][0m [36m🤖 get_status[0m
+  [2m[  58.0s][0m   [2m→ get_status: {"status": "ok", "tool_calls_used": 8, "patch_submitted": false, "patch_size": 0, [0m
+[2m"tool_calls_remaining": 32, "max_tool_calls": 40, "time_seconds_rema...[0m
+  [2m[  58.3s][0m [36m🤖 submit_patch[0m
+  [2m[  58.3s][0m   [2m→ submit_patch: {"status": "ok", "patch_size": 584, "files_changed": 1}[0m
+  [2m[  64.2s][0m [1;32m✅ Agent finished:[0m [2mThe issue was that `prepare_body` in `src/requests/models.py` relied solely on [0m
+[2m`isinstance(data, Iterable)` to detect streamed bodies. This failed for file-like objects that proxy their interface [0m
+[2mthro...[0m

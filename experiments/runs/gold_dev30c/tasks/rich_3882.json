@@ -1,0 +1,47 @@
+{
+ "run_id": "gold_dev30c",
+ "summary": {
+  "instance_id": "rich_3882",
+  "repo": "Textualize/rich",
+  "resolved": true,
+  "tool_calls": 0,
+  "llm_calls": 0,
+  "patch_length": 459,
+  "wall_seconds": 4.9,
+  "duration_seconds": 4.820085719999952,
+  "exit_code": 0,
+  "error": null
+ },
+ "task": {
+  "problem_statement": "Fix raw markup printed on prompt errors sometimes\n\n## Type of changes\r\n\r\n- [x] Bug fix\r\n- [ ] New feature\r\n- [ ] Documentation / docstrings\r\n- [ ] Tests\r\n- [ ] Other\r\n\r\n## Checklist\r\n\r\n- [x] I've run the latest [black](https://github.com/psf/black) with default args on new code.\r\n- [ ] I've updated CHANGELOG.md and CONTRIBUTORS.md where appropriate (see note about typos above).\r\n- [x] I've added tests for new code.\r\n- [x] I accept that @willmcgugan may be pedantic in the code review.\r\n\r\n## Description\r\n\r\nPromptBase.on_validate_error() should explicitly ask for markup in case the console passed to it has markup disabled globally.\r\n\r\nFixes #3881.",
+  "gold_patch": "--- a/rich/prompt.py\n+++ b/rich/prompt.py\n@@ -262,7 +262,7 @@ def on_validate_error(self, value: str, error: InvalidResponse) -> None:\n             value (str): String entered by user.\n             error (InvalidResponse): Exception instance the initiated the error.\n         \"\"\"\n-        self.console.print(error)\n+        self.console.print(error, markup=True)\n \n     def pre_prompt(self) -> None:\n         \"\"\"Hook to display something before the prompt.\"\"\"",
+  "test_patch": "--- a/tests/test_prompt.py\n+++ b/tests/test_prompt.py\n@@ -111,3 +111,16 @@ def test_prompt_confirm_default():\n     output = console.file.getvalue()\n     print(repr(output))\n     assert output == expected\n+\n+\n+def test_prompt_confirm_markup():\n+    INPUT = \"foo\\nNO\\ny\"\n+    console = Console(file=io.StringIO(), markup=False)\n+    answer = Confirm.ask(\n+        \"continue\", console=console, stream=io.StringIO(INPUT), default=True\n+    )\n+    assert answer is True\n+    expected = \"continue [y/n] (y): Please enter Y or N\\ncontinue [y/n] (y): Please enter Y or N\\ncontinue [y/n] (y): \"\n+    output = console.file.getvalue()\n+    print(repr(output))\n+    assert output == expected",
+  "created_at": "2026-01-23T11:48:30Z"
+ },
+ "result": {
+  "agent_patch": "--- a/rich/prompt.py\n+++ b/rich/prompt.py\n@@ -262,7 +262,7 @@ def on_validate_error(self, value: str, error: InvalidResponse) -> None:\n             value (str): String entered by user.\n             error (InvalidResponse): Exception instance the initiated the error.\n         \"\"\"\n-        self.console.print(error)\n+        self.console.print(error, markup=True)\n \n     def pre_prompt(self) -> None:\n         \"\"\"Hook to display something before the prompt.\"\"\"",
+  "error": "",
+  "test_exit_code": 0,
+  "test_output": "STDOUT:\n........                                                                 [100%]\n- generated xml file: /tmp/swegemma_sandbox_e87cea69-246_5bi4vp8n/tmp/_swegemma_junit_fe0ab85b5d0e.xml -\n8 passed in 0.20s\n\nSTDERR:\n[2026-09-27 18:48:50,159] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.\n"
+ },
+ "trace": {
+  "trace_version": "1.0",
+  "duration_s": 0.0,
+  "num_entries": 0,
+  "entries": [],
+  "summary": {
+   "total_events": 0,
+   "tool_calls": 0,
+   "tool_call_breakdown": {},
+   "thinking_entries": 0,
+   "compaction_entries": 0,
+   "text_entries": 0,
+   "total_prompt_tokens": 0,
+   "total_cached_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "total_tokens": 0
+  }
+ },
+ "llm_calls": [],
+ "agent_log": ""
+}
