@@ -17,8 +17,7 @@ from eval import run_store
 from eval.colab_progress import SESSION, download_progress, scores_dir, snapshot
 from eval.colab_pull import pull_results, sync_run_dir
 
-HTML = Path(__file__).with_name("status.html")
-DEBUG_HTML = Path(__file__).with_name("debug.html")
+HTML = Path(__file__).with_name("dashboard.html")
 HOST = "127.0.0.1"
 PORT = 8765
 
@@ -49,7 +48,7 @@ def _refresh() -> None:
 
 
 def _sync_now() -> dict:
-    """Debug page Refresh: copy the VM's latest finished tasks (or the whole run once it ended)."""
+    """Refresh button: copy the VM's latest finished tasks (or the whole run once it ended)."""
     session = os.environ.get("COLAB_SESSION", SESSION)
     try:
         progress, error = download_progress(scores_dir(), session)
@@ -112,15 +111,6 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/") and path != "/api/state":
             if self._debug_api(path, parse_qs(qs)):
                 return
-        if path == "/debug" and DEBUG_HTML.is_file():
-            data = DEBUG_HTML.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-            return
         if path == "/api/state":
             with _lock:
                 body = json.dumps(_state).encode()
@@ -131,7 +121,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if path in ("/", "/index.html"):
+        if path in ("/", "/index.html", "/debug"):
             data = HTML.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")

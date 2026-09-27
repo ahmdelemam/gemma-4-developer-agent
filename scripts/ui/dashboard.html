@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Eval debug</title>
+  <title>Eval dashboard</title>
   <style>
     :root { --ink: #1c2430; --muted: #5c6b7a; --faint: #8a97a5; --line: #d5dde6; --soft: #eef2f6; --bg: #f4f7fb; --green: #1f8a4c; --red: #c43c3c; }
     * { box-sizing: border-box; }
@@ -71,21 +71,49 @@
     .hint { font-size: 12px; color: var(--muted); }
     .bar { height: 6px; background: var(--soft); border-radius: 3px; overflow: hidden; min-width: 60px; }
     .bar i { display: block; height: 100%; background: #9aa7b4; }
+    .qi { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; margin-left: 5px; border-radius: 50%; color: #fff; background: #c3ccd6; font: 700 9px/1 system-ui, sans-serif; letter-spacing: 0; text-transform: none; vertical-align: 1px; cursor: help; user-select: none; transition: background .25s ease; }
+    .qi:hover { background: #7d8a98; }
+    .row > .qi { margin-left: -6px; vertical-align: 0; }
+    #tipbox { position: fixed; z-index: 50; max-width: 340px; background: #1c2430; color: #eef2f6; font-size: 12px; line-height: 1.45; font-weight: 400; text-transform: none; letter-spacing: 0; padding: 8px 11px; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.2); pointer-events: none; white-space: pre-line; opacity: 0; transform: translateY(12px); transition: opacity .2s ease, transform .2s ease; }
+    #tipbox.show { opacity: 1; transform: translateY(0); transition: opacity .5s ease, transform .6s cubic-bezier(.2, .7, .2, 1); }
+    .live { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+    .score { font-size: 40px; font-weight: 720; letter-spacing: -0.04em; line-height: 1; }
+    .score small { font-size: 18px; color: var(--muted); font-weight: 600; }
+    .live-meta { flex: 1; min-width: 260px; }
+    .live-meta p { margin: 0; }
+    .panel.bad { background: #fff4f4; border-color: #e7b4b4; }
+    .panel.bad .note { color: #8d2424; }
+    .note { white-space: pre-wrap; margin: 0; }
+    .log { max-height: 340px; overflow: auto; margin: 0; background: #121820; color: #d7e2ee; border: 0; }
+    svg.chart { width: 100%; height: 260px; display: block; }
+    .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+    .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+    svg.plot { width: 100%; height: auto; display: block; margin-top: 6px; }
+    svg.strip { width: 100%; height: 50px; display: block; margin-top: 4px; }
+    [data-ctip] { cursor: pointer; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
 <main>
   <div class="top">
-    <h1>Debug mode</h1>
+    <h1>Eval dashboard</h1>
     <div class="row">
-      <button class="btn" id="refresh">Refresh</button>
-      <a class="btn" href="/">Scores</a>
+      <button class="btn" id="refresh" data-tip="Copy the latest finished tasks (or the whole run once it ended) from the Colab VM into experiments/runs/, then reload the run list.">Refresh</button>
     </div>
   </div>
   <p class="sub" id="dirs"></p>
 
-  <div class="panel" style="margin-top:14px">
+  <div class="panel live" id="live-strip" style="margin-top:14px">
+    <div class="score"><span id="l-score">—</span></div>
+    <div class="live-meta">
+      <p id="l-meta">Waiting for the first progress download…</p>
+      <p id="l-env" class="hint"></p>
+    </div>
+    <a class="btn" href="#" id="l-open">Live details</a>
+  </div>
+
+  <div class="panel" style="margin-top:10px">
     <div class="row">
       <label class="hint">Run</label>
       <select id="run" class="grow"></select>
@@ -99,11 +127,48 @@
   </div>
 
   <div class="tabs" id="tabs">
+    <div class="tab" data-tab="live">Live</div>
     <div class="tab on" data-tab="tasks">Tasks</div>
     <div class="tab" data-tab="diag">Diagnostics</div>
     <div class="tab" data-tab="config">Config</div>
     <div class="tab" data-tab="compare">Compare</div>
   </div>
+
+  <section id="tab-live" hidden>
+    <h2 style="margin-top:0">Current status</h2>
+    <div id="l-status" class="panel"><p id="l-note" class="note">Waiting for the first progress download.</p></div>
+    <h2>Live log</h2>
+    <p id="l-log-src" class="hint"></p>
+    <pre id="l-log" class="log">Waiting for the log…</pre>
+    <h2 data-tip="Score of every archived Colab run (oldest left) plus the running one as “now”. Green = at or above the 2/7 gate, blue = below it, red = zero.">Score each run</h2>
+    <div class="panel"><svg id="l-chart" class="chart" role="img" aria-label="Score of each evaluation run"></svg></div>
+    <h2><span id="l-tasks-title">This run on the VM</span></h2>
+    <div class="panel">
+      <table>
+        <thead><tr>
+          <th>Task</th>
+          <th>Resolved</th>
+          <th class="num">Tool calls</th>
+          <th class="num">Patch length</th>
+        </tr></thead>
+        <tbody id="l-tasks"></tbody>
+      </table>
+      <p id="l-tasks-empty" class="hint">No task result yet.</p>
+    </div>
+    <h2>Past Colab runs</h2>
+    <div class="panel">
+      <table>
+        <thead><tr>
+          <th>When</th>
+          <th class="num">Score</th>
+          <th>Resolved</th>
+          <th>Phase</th>
+          <th>Detail</th>
+        </tr></thead>
+        <tbody id="l-runs"></tbody>
+      </table>
+    </div>
+  </section>
 
   <section id="tab-tasks">
     <div class="row" style="margin-bottom:8px">
@@ -126,8 +191,10 @@
         <span id="d-badges" class="hint"></span>
       </div>
       <div class="panel" style="margin-top:8px">
-        <div class="row hint"><span>Prompt tokens per model call (dashed: 32,768 limit)</span><span class="grow"></span><span id="d-ctx"></span></div>
+        <div class="row hint"><span data-tip="Context size of each model request, left to right. Dashed line = 32,768-token window; light line = 14,336-token compaction threshold. Red dots = the answer was cut off at the output limit. A sawtooth means compaction kicked in; a line hugging the top means the model was working with a truncated view. Hover a dot for per-call numbers.">Prompt tokens per model call (dashed: 32,768 limit)</span><span class="grow"></span><span id="d-ctx"></span></div>
         <svg class="spark" id="spark"></svg>
+        <div class="row hint" style="margin-top:12px"><span data-tip="Each cell is one tool call, left to right, coloured by tool. ▲ = the call returned an error. A dashed line marks a compaction (C) or a nudge (N). Long runs of one colour mean looping or paging through files; where edits start shows when exploration ended. Click a cell to open that call in the Tools tab.">Tool calls in order</span><span class="grow"></span><span id="strip-legend"></span></div>
+        <svg class="strip" id="strip"></svg>
       </div>
       <div class="tabs subtabs" id="subtabs">
         <div class="tab on" data-sub="timeline">Timeline</div>
@@ -144,14 +211,18 @@
           <span class="grow"></span>
           <select id="t-tool"><option value="">All tools</option></select>
           <input type="search" id="t-q" placeholder="Search events">
-          <label class="hint"><input type="checkbox" id="t-err"> errors only</label>
+          <label class="hint" data-tip="Keeps harness error events and tool responses with status=error. The quickest way to see where the agent fought its tools."><input type="checkbox" id="t-err"> errors only</label>
           <button class="btn" id="t-expand">Expand all</button>
         </div>
         <div id="events"></div>
       </div>
       <div id="sub-io" hidden>
         <div class="row" style="margin-bottom:6px">
-          <label class="hint"><input type="checkbox" id="io-full"> show full context for each call (not only new messages)</label>
+          <label class="hint" data-tip="Off: only the messages added since the previous call (what changed). On: the whole context the model received for that call, after compaction and truncation. Use it to check whether the model could still see a file or result it needed."><input type="checkbox" id="io-full"> show full context for each call (not only new messages)</label>
+          <span class="hint" data-tip="Each row is one model request.
+prompt / out: input and output tokens.
+finish: stop = normal end, tool_calls = the model called a tool, length = cut off at the output limit (often a lost tool call or patch).
+msgs (+new, kept): messages in the context; kept = reused from the previous call. kept 0 after the first call means the context was reset by a compaction.">Reading a call</span>
           <span class="grow"></span>
           <label class="hint"><input type="checkbox" id="io-raw"> raw JSON</label>
         </div>
@@ -163,7 +234,7 @@
       <div id="sub-json" hidden>
         <div class="row" style="margin-bottom:6px">
           <div class="chips" id="j-mode"><span class="chip on" data-mode="tree">Tree</span><span class="chip" data-mode="text">Text</span></div>
-          <select id="j-key"><option value="">All keys</option></select>
+          <select id="j-key" data-tip="Main keys: summary (grade and counts), result (patch, test output, error), task (issue, gold and test patches), trace (timeline events), llm_calls (raw model requests and responses), trajectory (each message once, in order), agent_log (the VM log), analysis (the numbers this page computes)."><option value="">All keys</option></select>
           <input type="search" id="j-path" placeholder="Path, e.g. 0.response or result.test_output" style="min-width:260px">
           <span class="grow"></span>
           <span class="hint" id="j-info"></span>
@@ -190,12 +261,91 @@ function h(tag, attrs, kids) {
   if (attrs) Object.keys(attrs).forEach(function (k) {
     if (k === "text") el.textContent = attrs[k];
     else if (k === "cls") el.className = attrs[k];
+    else if (k === "tip") return;
     else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), attrs[k]);
     else el.setAttribute(k, attrs[k]);
   });
   (kids || []).forEach(function (c) { if (c != null) el.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+  if (attrs && attrs.tip) addTip(el, attrs.tip);
   return el;
 }
+
+/* ---------- hints: a small ? icon next to a label; hovering it raises a popup ---------- */
+function addTip(el, text) {
+  var icon = document.createElement("span");
+  icon.className = "qi"; icon.textContent = "?"; icon.dataset.tip = text;
+  icon.addEventListener("click", function (e) { e.stopPropagation(); e.preventDefault(); });
+  // Form controls and buttons cannot hold the icon, so it goes right after them.
+  if (/^(SELECT|INPUT|TEXTAREA|BUTTON)$/.test(el.tagName) || el.classList.contains("btn")) el.after(icon);
+  else el.appendChild(icon);
+  el.removeAttribute("data-tip");
+}
+var tipBox = document.createElement("div");
+tipBox.id = "tipbox";
+document.body.appendChild(tipBox);
+document.addEventListener("mouseover", function (ev) {
+  var icon = ev.target.closest && ev.target.closest(".qi, [data-ctip]");
+  if (!icon) { tipBox.classList.remove("show"); return; }
+  var text = icon.dataset.tip || icon.dataset.ctip;
+  if (tipBox.classList.contains("show") && tipBox.dataset.for === text) return;
+  tipBox.classList.remove("show"); tipBox.style.transition = "none";
+  tipBox.textContent = text; tipBox.dataset.for = text;
+  var r = icon.getBoundingClientRect(), bw = tipBox.offsetWidth, bh = tipBox.offsetHeight;
+  var top = r.top - bh - 8 < 8 ? r.bottom + 8 : r.top - bh - 8;
+  tipBox.style.left = Math.max(8, Math.min(r.left + r.width / 2 - bw / 2, innerWidth - bw - 8)) + "px";
+  tipBox.style.top = top + "px";
+  void tipBox.offsetWidth;  // restart the rise from its start position
+  tipBox.style.transition = ""; tipBox.classList.add("show");
+});
+document.addEventListener("scroll", function () { tipBox.classList.remove("show"); }, true);
+
+// Run-summary metrics, keyed like run.summary / task rows. Shared by Tasks, Diagnostics and Compare.
+var HINT = {
+  outcome: "Final grade from the hidden tests.\nresolved: every FAIL_TO_PASS and PASS_TO_PASS test passes (the only thing that scores).\ntests failed: patch applied, hidden tests still fail.\npatch did not apply: the diff failed git apply.\nempty patch: no diff at all.",
+  end_reason: "Why the agent loop stopped.\nsubmitted: called submit_patch.\ntime limit / turn limit: hit the budget in eval_config.yaml.\ncrash: runner or sandbox error (harness problem, not the model).\ngave up / stopped without submit: the model ended on its own without submitting.\nMany budget stops mean the limit, not the model, is the bottleneck.",
+  diag: "First-guess failure category computed in this page from the other columns. Group failures by it to pick the next fix: wrong location → localization; wrong fix → reasoning/repair; ran out of time, output cut off, context pressure → budget or harness limits.",
+  file_hit: "Did the agent's patch touch at least one file the gold (reference) patch changes? A cheap localization signal: “no” on a failed task usually means the agent never found the bug.",
+  first_edit_call: "Position of the first edit_file call among all tool calls. Low = edits early; high = long exploration first. Empty when the agent never called edit_file (edits made through run_command heredocs are not counted).",
+  max_prompt_tokens: "Largest prompt (input context) sent in any model call, in tokens. Close to 32,768 means the context window is the limit and older turns get truncated or compacted.",
+  max_output_tokens: "Largest completion in any model call. Red when it reached max_completion_tokens: the answer was cut off, often mid tool call.",
+  wall_seconds: "Wall-clock seconds for the whole task: sandbox setup, the agent loop (model + tools) and grading with the hidden tests. The leaderboard's 12 h limit covers setup + agent but not grading, so this slightly overstates the leaderboard cost.",
+  tool_errors: "Tool responses with status=error (bad arguments, missing file, failed command). Many errors point at confusing tool schemas or prompt instructions.",
+  repeated_calls: "Tool calls with exactly the same tool and arguments as an earlier call. A sign the agent is stuck in a loop or lost a result (often after a compaction).",
+  nudges: "Continuation nudges the harness injected because the model replied without calling a tool. Frequent nudges = the model keeps trying to stop or chat instead of act.",
+  compactions: "Times the context was summarised and restarted after passing the compaction threshold. Each one loses detail; repeated calls often follow.",
+  submitted: "Tasks where the agent called submit_patch. Submitted but not resolved = wrong fix; few submissions = the agent often runs out of budget or gives up.",
+  empty_patch: "Tasks that ended with no diff at all: guaranteed failures, usually a budget stop or a model that never edits.",
+  mean_max_prompt_tokens: "Average of each task's largest prompt. Rising values mean tool outputs or history are filling the context.",
+  mean_first_edit_call: "Average position of the first edit_file call. Lower = the agent localizes faster.",
+  length_stops: "Model calls cut off by max_completion_tokens (finish_reason=length). The response was truncated, often losing a tool call or the patch.",
+};
+var END_TIPS = {
+  "time limit": "The session timeout in eval_config.yaml stopped the agent.",
+  "turn limit": "The model-turn budget (max_turns) stopped the agent.",
+  "crash": "The runner or sandbox failed: a harness problem, not a model one.",
+  "gave up (no patch)": "The model stopped on its own without a patch and without submitting.",
+  "stopped without submit": "The loop ended without submit_patch; whatever diff existed was graded."
+};
+var DIAG_TIPS = {
+  "harness crash": "The runner or sandbox crashed. Fix the harness before blaming the model.",
+  "output cut off": "Empty patch and at least one answer hit max_completion_tokens. Raise the output limit or ask for shorter steps.",
+  "context pressure": "The prompt went past 28,000 tokens. Trim tool output, compact earlier, or cap file reads.",
+  "ran out of time": "Empty patch and the time limit stopped it. Faster localization or a bigger budget.",
+  "no fix produced": "Empty patch for another reason (gave up, turn limit). Look at the Timeline for where it stalled.",
+  "wrong location": "Produced a patch but never touched a file the gold patch changes: a localization failure.",
+  "broken patch": "Right file, but the diff did not apply.",
+  "wrong fix (right file)": "Touched the right file but hidden tests still fail: a reasoning or repair failure."
+};
+var TOOL_COLS = [
+  ["Tool"], ["Calls"], ["Errors"],
+  ["Truncated", "Responses marked is_truncated or ≥ 5,000 chars: the model saw a cut-off output and may have missed what it needed."],
+  ["Avg result chars"], ["Error types"]
+];
+function toolHead() { return h("thead", null, [h("tr", null, TOOL_COLS.map(function (c, i) { return h("th", { cls: i && i < 5 ? "num" : "", text: c[0], tip: c[1] }); }))]); }
+var TYPE_TIPS = {
+  compaction: "The context was summarised and restarted here.",
+  continuation_nudge: "The harness pushed the model to keep going after a reply without a tool call."
+};
 function dur(s) { if (s == null) return "—"; s = Math.max(0, Math.round(s)); var hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60); return (hh ? hh + "h " : "") + (hh || mm ? mm + "m " : "") + (s % 60) + "s"; }
 function runSecs(r) { var start = r && (r.started_at || r.created_at); if (!start) return null; var end = r.finished_at ? new Date(r.finished_at) : new Date(); return (end - new Date(start)) / 1000; }
 function localTime(s) {
@@ -297,7 +447,7 @@ function renderTasks() {
   var run = S.run;
   var head = $("thead"); head.replaceChildren();
   COLS.forEach(function (c) {
-    var th = h("th", { cls: c[2] || "", text: c[1] + (S.sort.key === c[0] ? (S.sort.dir > 0 ? " ↑" : " ↓") : "") });
+    var th = h("th", { cls: c[2] || "", text: c[1] + (S.sort.key === c[0] ? (S.sort.dir > 0 ? " ↑" : " ↓") : ""), tip: HINT[c[0]] });
     th.addEventListener("click", function () { S.sort = { key: c[0], dir: S.sort.key === c[0] ? -S.sort.dir : 1 }; renderTasks(); });
     head.appendChild(th);
   });
@@ -363,7 +513,7 @@ function renderDetail() {
     h("span", { cls: a.resolved ? "yes" : "no", text: a.outcome }),
     " · ended by " + a.end_reason + " · " + diagnose(a) + " · " + fmt(a.tool_calls) + " tool calls · " + fmt(a.n_llm_calls) + " model calls · " + fmt(a.wall_seconds) + " s"
   );
-  drawSpark(a);
+  drawSpark(a); drawStrip();
   renderTimeline(); renderIO(); renderToolPairs(); renderPatch(); renderIssue();
   var jk = $("j-key"), keep = jk.value;
   jk.replaceChildren(h("option", { value: "", text: "All keys" }));
@@ -415,7 +565,7 @@ function renderTimeline() {
   chips.replaceChildren();
   Object.keys(present).sort(function (a, b) { return TYPES.indexOf(a) - TYPES.indexOf(b); }).forEach(function (t) {
     if (S.types[t] === undefined) S.types[t] = t !== "usage";
-    var c = h("span", { cls: "chip" + (S.types[t] ? " on" : ""), text: t.replace(/_/g, " ") + " " + present[t] });
+    var c = h("span", { cls: "chip" + (S.types[t] ? " on" : ""), text: t.replace(/_/g, " ") + " " + present[t], tip: TYPE_TIPS[t] });
     c.addEventListener("click", function () { S.types[t] = !S.types[t]; renderTimeline(); });
     chips.appendChild(c);
   });
@@ -506,18 +656,22 @@ function renderIO() {
     d.appendChild(body); box.appendChild(d);
   });
 }
-function renderToolPairs() {
-  var ev = entries(), pairs = [], open = [];
-  ev.forEach(function (e) {
+function toolPairs() {
+  var pairs = [], open = [];
+  entries().forEach(function (e) {
     if (e.type === "tool_call") { var p = { call: e, resp: null }; pairs.push(p); open.push(p); }
     else if (e.type === "tool_response") {
       var idx = open.findIndex(function (p) { return p.call.tool === e.tool; });
       if (idx >= 0) { open[idx].resp = e; open.splice(idx, 1); } else pairs.push({ call: null, resp: e });
     }
   });
+  return pairs;
+}
+function renderToolPairs() {
+  var pairs = toolPairs();
   var box = $("toolpairs"); box.replaceChildren();
   var st = S.task.analysis.tools || {};
-  var tbl = h("table", null, [h("thead", null, [h("tr", null, ["Tool", "Calls", "Errors", "Truncated", "Avg result chars", "Error types"].map(function (t, i) { return h("th", { cls: i && i < 5 ? "num" : "", text: t }); }))])]);
+  var tbl = h("table", null, [toolHead()]);
   var tb = h("tbody");
   Object.keys(st).sort().forEach(function (k) {
     var s = st[k];
@@ -528,7 +682,7 @@ function renderToolPairs() {
     var name = (p.call || p.resp).tool, err = p.resp && isErr(p.resp);
     var dt = p.call && p.resp && p.resp.elapsed_s != null && p.call.elapsed_s != null ? (p.resp.elapsed_s - p.call.elapsed_s).toFixed(1) + " s" : "";
     var size = p.resp ? String(p.resp.result || "").length.toLocaleString() + " chars" : "no response";
-    var d = h("details", { cls: "ev" + (err ? " err" : "") }, [h("summary", null, [h("span", { cls: "t", text: "#" + (i + 1) }), h("span", { cls: "tag", text: name }), h("span", { cls: "prev", text: (err ? "ERROR · " : "") + size + (dt ? " · " + dt : "") + " · " + JSON.stringify(p.call ? p.call.args : {}).slice(0, 160) })])]);
+    var d = h("details", { cls: "ev" + (err ? " err" : ""), "data-pair": i }, [h("summary", null, [h("span", { cls: "t", text: "#" + (i + 1) }), h("span", { cls: "tag", text: name }), h("span", { cls: "prev", text: (err ? "ERROR · " : "") + size + (dt ? " · " + dt : "") + " · " + JSON.stringify(p.call ? p.call.args : {}).slice(0, 160) })])]);
     var body = h("div", { cls: "body cols" }), filled = false;
     d.addEventListener("toggle", function () {
       if (filled) return; filled = true;
@@ -550,14 +704,18 @@ function diffPre(text) {
 }
 function renderPatch() {
   var t = S.task, a = t.analysis, r = t.result || {}, box = $("sub-patch"); box.replaceChildren();
-  box.appendChild(h("p", { cls: "hint", text: "Agent files: " + (a.agent_files.join(", ") || "none") + " · Gold files: " + (a.gold_files.join(", ") || "—") + " · right file touched: " + (a.file_hit ? "yes" : "no") + " · test exit code " + fmt(r.test_exit_code) }));
+  box.appendChild(h("p", { cls: "hint" }, [
+    "Agent files: " + (a.agent_files.join(", ") || "none") + " · Gold files: " + (a.gold_files.join(", ") || "—") + " · ",
+    h("span", { text: "right file touched: " + (a.file_hit ? "yes" : "no"), tip: HINT.file_hit }), " · ",
+    h("span", { text: "test exit code " + fmt(r.test_exit_code), tip: "Exit code of the hidden test run on the patched repo. 0 = the tests passed; non-zero = a test failed or errored (read the output below); -1 = the tests never ran (crash or no patch to apply)." })
+  ]));
   box.appendChild(h("div", { cls: "cols" }, [
     h("div", null, [h("h3", { text: "Agent patch" }), diffPre(r.agent_patch || "(empty)")]),
-    h("div", null, [h("h3", { text: "Gold patch (reference fix, never shown to the agent)" }), diffPre((t.task || {}).gold_patch)])
+    h("div", null, [h("h3", { text: "Gold patch (reference fix, never shown to the agent)", tip: "The fix from the upstream PR. It is one correct answer, not the only one: a different patch that passes the hidden tests still counts as resolved. Compare locations first, then logic." }), diffPre((t.task || {}).gold_patch)])
   ]));
   if (r.error) { box.appendChild(h("h3", { text: "Error" })); box.appendChild(h("pre", { text: r.error })); }
-  box.appendChild(h("h3", { text: "Hidden test output (tail)" })); box.appendChild(h("pre", { text: r.test_output || "(none)" }));
-  var tp = h("details", null, [h("summary", { cls: "hint", text: "Hidden test patch" })]); tp.appendChild(diffPre((t.task || {}).test_patch)); box.appendChild(tp);
+  box.appendChild(h("h3", { text: "Hidden test output (tail)", tip: "End of the test run that decided the grade. Look for which test failed and its assertion: it usually says whether the fix was wrong, incomplete, or broke something else." })); box.appendChild(h("pre", { text: r.test_output || "(none)" }));
+  var tp = h("details", null, [h("summary", { cls: "hint", text: "Hidden test patch", tip: "Tests added or changed by the upstream PR. They are applied after the agent finishes and are never shown to it; these are the tests the patch must pass." })]); tp.appendChild(diffPre((t.task || {}).test_patch)); box.appendChild(tp);
 }
 function renderIssue() {
   var box = $("sub-issue"); box.replaceChildren(h("pre", { text: (S.task.task || {}).problem_statement || "" }));
@@ -593,13 +751,13 @@ function showSub(name) {
 }
 
 /* ---------- diagnostics ---------- */
-function kpi(label, value, sub) { return h("div", { cls: "kpi" }, [h("b", { text: value }), h("span", { text: label + (sub ? " · " + sub : "") })]); }
-function countTable(title, obj, total) {
+function kpi(label, value, sub, key) { return h("div", { cls: "kpi" }, [h("b", { text: value }), h("span", { text: label + (sub ? " · " + sub : ""), tip: HINT[key] })]); }
+function countTable(title, obj, total, tips, titleTip) {
   var tb = h("tbody");
   Object.keys(obj).sort(function (a, b) { return obj[b] - obj[a]; }).forEach(function (k) {
-    tb.appendChild(h("tr", null, [h("td", { text: k }), h("td", { cls: "num", text: obj[k] }), h("td", { style: "width:40%" }, [h("div", { cls: "bar" }, [h("i", { style: "width:" + (100 * obj[k] / Math.max(total, 1)) + "%" })])])]));
+    tb.appendChild(h("tr", null, [h("td", { text: k, tip: (tips || {})[k] }), h("td", { cls: "num", text: obj[k] }), h("td", { style: "width:40%" }, [h("div", { cls: "bar" }, [h("i", { style: "width:" + (100 * obj[k] / Math.max(total, 1)) + "%" })])])]));
   });
-  return h("div", { cls: "panel" }, [h("h3", { text: title, style: "margin-top:0" }), h("table", null, [tb])]);
+  return h("div", { cls: "panel" }, [h("h3", { text: title, style: "margin-top:0", tip: titleTip }), h("table", null, [tb])]);
 }
 function renderDiag() {
   var box = $("tab-diag"); box.replaceChildren();
@@ -607,27 +765,144 @@ function renderDiag() {
   var s = run.summary, n = s.tasks || 0;
   function pct(x) { return n ? Math.round(100 * x / n) + "%" : "—"; }
   box.appendChild(h("div", { cls: "kpis" }, [
-    kpi("run time", dur(runSecs(S.run)), S.run.finished_at ? "finished" : "running"), kpi("resolved", s.resolved + " / " + n, pct(s.resolved)), kpi("submitted", s.submitted, pct(s.submitted)),
-    kpi("empty patch", s.empty_patch, pct(s.empty_patch)), kpi("right file touched", s.file_hit, pct(s.file_hit)),
-    kpi("mean tool calls", fmt(s.mean_tool_calls)), kpi("mean model calls", fmt(s.mean_llm_calls)),
-    kpi("mean wall s", fmt(s.mean_wall_seconds)), kpi("mean max context", fmt(s.mean_max_prompt_tokens), "tokens"),
-    kpi("mean 1st edit call", fmt(s.mean_first_edit_call)), kpi("repeated calls", s.repeated_calls),
-    kpi("nudges", s.nudges), kpi("length stops", s.length_stops), kpi("compactions", s.compactions), kpi("tool errors", s.tool_errors)
+    kpi("run time", dur(runSecs(S.run)), S.run.finished_at ? "finished" : "running", "run_time"), kpi("resolved", s.resolved + " / " + n, pct(s.resolved), "resolved"), kpi("submitted", s.submitted, pct(s.submitted), "submitted"),
+    kpi("empty patch", s.empty_patch, pct(s.empty_patch), "empty_patch"), kpi("right file touched", s.file_hit, pct(s.file_hit), "file_hit"),
+    kpi("mean tool calls", fmt(s.mean_tool_calls), "", "mean_tool_calls"), kpi("mean model calls", fmt(s.mean_llm_calls), "", "mean_llm_calls"),
+    kpi("mean wall s", fmt(s.mean_wall_seconds), "", "mean_wall_seconds"), kpi("mean max context", fmt(s.mean_max_prompt_tokens), "tokens", "mean_max_prompt_tokens"),
+    kpi("mean 1st edit call", fmt(s.mean_first_edit_call), "", "mean_first_edit_call"), kpi("repeated calls", s.repeated_calls, "", "repeated_calls"),
+    kpi("nudges", s.nudges, "", "nudges"), kpi("length stops", s.length_stops, "", "length_stops"), kpi("compactions", s.compactions, "", "compactions"), kpi("tool errors", s.tool_errors, "", "tool_errors")
   ]));
+  box.appendChild(h("div", { cls: "cols", style: "margin-top:14px" }, [budgetScatter(run), repoBars(run)]));
   var diag = {};
   run.rows.forEach(function (r) { var d = diagnose(r); diag[d] = (diag[d] || 0) + 1; });
   box.appendChild(h("h2", { text: "Where tasks fail" }));
   box.appendChild(h("p", { cls: "hint", text: "Diagnosis is a first guess from the numbers: wrong location = patch never touched a gold file; wrong fix = right file, tests still fail; ran out of time / output cut off / context pressure = budget or harness limits." }));
-  box.appendChild(h("div", { cls: "cols" }, [countTable("Diagnosis", diag, n), countTable("Ended by", s.end_reasons, n)]));
+  box.appendChild(h("div", { cls: "cols" }, [countTable("Diagnosis", diag, n, DIAG_TIPS, HINT.diag), countTable("Ended by", s.end_reasons, n, END_TIPS, HINT.end_reason)]));
   box.appendChild(h("h2", { text: "Tool quality" }));
   var tb = h("tbody");
   Object.keys(s.tools).sort(function (a, b) { return s.tools[b].calls - s.tools[a].calls; }).forEach(function (k) {
     var t = s.tools[k];
     tb.appendChild(h("tr", null, [h("td", { text: k }), h("td", { cls: "num", text: t.calls }), h("td", { cls: "num" + (t.errors ? " no" : ""), text: t.errors + (t.calls ? " (" + Math.round(100 * t.errors / t.calls) + "%)" : "") }), h("td", { cls: "num", text: t.truncated }), h("td", { cls: "num", text: t.calls ? Math.round(t.chars / t.calls).toLocaleString() : "—" }), h("td", { cls: "hint", text: Object.keys(t.error_types).map(function (e) { return e + " ×" + t.error_types[e]; }).join(", ") })]));
   });
-  box.appendChild(h("div", { cls: "panel" }, [h("table", null, [h("thead", null, [h("tr", null, ["Tool", "Calls", "Errors", "Truncated", "Avg result chars", "Error types"].map(function (t, i) { return h("th", { cls: i && i < 5 ? "num" : "", text: t }); }))]), tb])]));
+  box.appendChild(h("div", { cls: "panel" }, [h("table", null, [toolHead(), tb])]));
   box.appendChild(h("h2", { text: "Outcomes" }));
   box.appendChild(countTable("Outcome", s.outcomes, n));
+}
+
+/* ---------- charts ---------- */
+// Outcome colours: the first three slots of the dataviz reference palette (validated all-pairs for colour blindness).
+var OUT = [["Resolved", "#1baf7a"], ["Tests failed", "#2a78d6"], ["No usable patch", "#eb6834"]];
+function outIdx(o) { return o === "resolved" ? 0 : o === "tests failed" ? 1 : 2; }
+var TOOL_COLORS = { run_command: "#2a78d6", read_file: "#eb6834", submit_patch: "#1baf7a", edit_file: "#4a3aa7", get_status: "#e87ba4" };
+function sv(parent, name, attrs, text) {
+  var e = document.createElementNS("http://www.w3.org/2000/svg", name);
+  Object.keys(attrs).forEach(function (k) { if (attrs[k] != null) e.setAttribute(k, attrs[k]); });
+  if (text != null) e.textContent = text;
+  parent.appendChild(e); return e;
+}
+function niceStep(x) { var p = Math.pow(10, Math.floor(Math.log10(x || 1))), m = x / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
+function legend(items) {
+  return h("div", { cls: "legend" }, items.map(function (it) { return h("span", null, [h("i", { cls: "sw", style: "background:" + it[1] }), it[0] + (it[2] != null ? " " + it[2] : "")]); }));
+}
+
+function budgetScatter(run) {
+  var rows = run.rows, b = run.budget || {};
+  var capCalls = b.max_tool_calls || null, capSecs = b.max_time_minutes ? b.max_time_minutes * 60 : null;
+  var W = 620, H = 300, L = 46, R = 14, T = 12, B = 34, iw = W - L - R, ih = H - T - B;
+  var xMax = Math.max(capCalls || 0, Math.max.apply(null, rows.map(function (r) { return r.tool_calls || 0; }).concat([1]))) * 1.08;
+  var yMax = Math.max(capSecs || 0, Math.max.apply(null, rows.map(function (r) { return r.wall_seconds || 0; }).concat([1]))) * 1.08;
+  function x(v) { return L + v / xMax * iw; }
+  function y(v) { return T + ih - v / yMax * ih; }
+  var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "plot"); svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  var xs = niceStep(xMax / 6), ys = niceStep(yMax / 5), v;
+  for (v = 0; v <= xMax; v += xs) { sv(svg, "line", { x1: x(v), x2: x(v), y1: T, y2: T + ih, stroke: "#eef2f6" }); sv(svg, "text", { x: x(v), y: T + ih + 14, "text-anchor": "middle", fill: "#8a97a5", "font-size": 10 }, String(v)); }
+  for (v = 0; v <= yMax; v += ys) { sv(svg, "line", { x1: L, x2: L + iw, y1: y(v), y2: y(v), stroke: "#eef2f6" }); sv(svg, "text", { x: L - 6, y: y(v) + 3, "text-anchor": "end", fill: "#8a97a5", "font-size": 10 }, String(v)); }
+  sv(svg, "text", { x: L + iw, y: H - 4, "text-anchor": "end", fill: "#5c6b7a", "font-size": 11 }, "tool calls →");
+  sv(svg, "text", { x: 12, y: T, fill: "#5c6b7a", "font-size": 11, "text-anchor": "end", transform: "rotate(-90 12 " + T + ")" }, "wall seconds →");
+  if (capCalls) {
+    sv(svg, "line", { x1: x(capCalls), x2: x(capCalls), y1: T, y2: T + ih, stroke: "#5c6b7a", "stroke-dasharray": "4 4" });
+    sv(svg, "text", { x: x(capCalls) - 4, y: T + 10, "text-anchor": "end", fill: "#5c6b7a", "font-size": 10 }, "cap " + capCalls + " calls");
+  }
+  if (capSecs) {
+    sv(svg, "line", { x1: L, x2: L + iw, y1: y(capSecs), y2: y(capSecs), stroke: "#5c6b7a", "stroke-dasharray": "4 4" });
+    sv(svg, "text", { x: L + 4, y: y(capSecs) - 4, fill: "#5c6b7a", "font-size": 10 }, "cap " + b.max_time_minutes + " min");
+  }
+  // failures first, so resolved dots sit on top
+  rows.slice().sort(function (a, c) { return outIdx(c.outcome) - outIdx(a.outcome); }).forEach(function (r) {
+    var g = sv(svg, "g", { "data-ctip": r.instance_id + "\n" + r.outcome + " · ended by " + r.end_reason + "\n" + fmt(r.tool_calls) + " tool calls · " + fmt(r.wall_seconds) + " s\nClick to open" });
+    sv(g, "circle", { cx: x(r.tool_calls || 0), cy: y(r.wall_seconds || 0), r: 11, fill: "transparent" });
+    sv(g, "circle", { cx: x(r.tool_calls || 0), cy: y(r.wall_seconds || 0), r: 5.5, fill: OUT[outIdx(r.outcome)][1], stroke: "#fff", "stroke-width": 2 });
+    g.addEventListener("click", function () { showTab("tasks"); openTask(r.instance_id); });
+  });
+  var counts = [0, 0, 0];
+  rows.forEach(function (r) { counts[outIdx(r.outcome)]++; });
+  return h("div", { cls: "panel" }, [
+    h("h3", { text: "Budget use per task", style: "margin-top:0", tip: "One dot per task: tool calls (x) against wall time (y). Dashed lines are the per-task caps from eval_config.yaml. Dots pressed against a cap were stopped by the budget, not by the model; failures far from both caps failed on their own. Click a dot to open the task." }),
+    legend(OUT.map(function (o, i) { return [o[0], o[1], counts[i]]; })), svg
+  ]);
+}
+
+function repoBars(run) {
+  var repos = {};
+  run.rows.forEach(function (r) { var k = r.repo || r.instance_id.split("_")[0]; (repos[k] = repos[k] || [0, 0, 0])[outIdx(r.outcome)]++; });
+  function total(k) { return repos[k][0] + repos[k][1] + repos[k][2]; }
+  var names = Object.keys(repos).sort(function (a, c) { return total(c) - total(a); });
+  var max = Math.max.apply(null, names.map(total).concat([1]));
+  var W = 620, LW = 96, RW = 110, rowH = 22, gapY = 12, T = 6, H = T + names.length * (rowH + gapY), iw = W - LW - RW;
+  var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "plot"); svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  names.forEach(function (k, i) {
+    var c = repos[k], yy = T + i * (rowH + gapY), xx = LW;
+    sv(svg, "text", { x: LW - 8, y: yy + rowH / 2 + 4, "text-anchor": "end", fill: "#1c2430", "font-size": 12 }, k);
+    c.forEach(function (n, j) {
+      if (!n) return;
+      var w = n / max * iw;
+      var g = sv(svg, "g", { "data-ctip": k + " · " + OUT[j][0].toLowerCase() + ": " + n + " of " + total(k) });
+      sv(g, "rect", { x: xx, y: yy, width: Math.max(1, w - 2), height: rowH, rx: 4, fill: OUT[j][1] });
+      xx += w;
+    });
+    sv(svg, "text", { x: xx + 6, y: yy + rowH / 2 + 4, fill: "#5c6b7a", "font-size": 12 }, c[0] + " / " + total(k) + " resolved");
+  });
+  return h("div", { cls: "panel" }, [
+    h("h3", { text: "Outcome by repo", style: "margin-top:0", tip: "Tasks per repository, split by outcome. A repo that fails far more than the others often points at an environment or test-setup problem rather than the agent." }),
+    legend(OUT.map(function (o) { return [o[0], o[1]]; })), svg
+  ]);
+}
+
+function drawStrip() {
+  var svg = $("strip"), pairs = toolPairs(), W = Math.max(300, svg.clientWidth || 1200), H = 50;
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H); svg.replaceChildren();
+  var calls = [];
+  pairs.forEach(function (p, i) { if (p.call) calls.push({ p: p, i: i }); });
+  if (!calls.length) { sv(svg, "text", { x: 0, y: 28, fill: "#8a97a5", "font-size": 12 }, "No tool calls."); $("strip-legend").replaceChildren(); return; }
+  var cell = Math.min(22, (W - 4) / calls.length), used = {}, k = 0;
+  // compactions and nudges, drawn just before the tool call that followed them
+  entries().forEach(function (e) {
+    if (e.type === "tool_call") k++;
+    else if (e.type === "compaction" || e.type === "continuation_nudge") {
+      var mx = 2 + k * cell - 1;
+      sv(svg, "line", { x1: mx, x2: mx, y1: 9, y2: 34, stroke: "#5c6b7a", "stroke-dasharray": "2 2" });
+      sv(svg, "text", { x: mx, y: 8, "text-anchor": "middle", fill: "#5c6b7a", "font-size": 9, "font-weight": 700 }, e.type === "compaction" ? "C" : "N");
+    }
+  });
+  calls.forEach(function (c, n) {
+    var name = c.p.call.tool, col = TOOL_COLORS[name] || "#9aa7b4", err = c.p.resp && isErr(c.p.resp), x0 = 2 + n * cell;
+    used[name] = used[name] || [0, col]; used[name][0]++;
+    var size = c.p.resp ? String(c.p.resp.result || "").length.toLocaleString() + " chars" : "no response";
+    var g = sv(svg, "g", { "data-ctip": "#" + (n + 1) + " " + name + (err ? " · ERROR" : "") + " · " + size + "\n" + JSON.stringify(c.p.call.args || {}).slice(0, 160) + "\nClick to open in Tools" });
+    sv(g, "rect", { x: x0, y: 11, width: Math.max(1, cell - 2), height: 22, rx: Math.min(4, cell / 4), fill: col });
+    sv(g, "rect", { x: x0, y: 0, width: cell, height: H, fill: "transparent" });
+    if (err) sv(g, "path", { d: "M" + (x0 + (cell - 2) / 2) + " 37 l4 8 h-8 z", fill: "#c43c3c" });
+    g.addEventListener("click", function () {
+      showSub("tools");
+      var d = document.querySelector('#toolpairs details[data-pair="' + c.i + '"]');
+      if (d) { d.open = true; d.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    });
+  });
+  var lg = legend(Object.keys(used).sort(function (a, b) { return used[b][0] - used[a][0]; }).map(function (n) { return [n, used[n][1], used[n][0]]; }));
+  lg.appendChild(h("span", null, [h("b", { style: "color:#c43c3c", text: "▲ " }), "error"]));
+  $("strip-legend").replaceChildren(lg);
 }
 
 /* ---------- config ---------- */
@@ -658,7 +933,7 @@ function renderCompare() {
     var tb = h("tbody");
     keys.forEach(function (k) {
       var x = c.a.summary[k[0]], y = c.b.summary[k[0]], d = (typeof x === "number" && typeof y === "number") ? Math.round((y - x) * 10) / 10 : "";
-      tb.appendChild(h("tr", null, [h("td", { text: k[1] }), h("td", { cls: "num", text: fmt(x) }), h("td", { cls: "num", text: fmt(y) }), h("td", { cls: "num dim", text: d === "" ? "" : (d > 0 ? "+" : "") + d })]));
+      tb.appendChild(h("tr", null, [h("td", { text: k[1], tip: HINT[k[0]] }), h("td", { cls: "num", text: fmt(x) }), h("td", { cls: "num", text: fmt(y) }), h("td", { cls: "num dim", text: d === "" ? "" : (d > 0 ? "+" : "") + d })]));
     });
     box.appendChild(h("div", { cls: "cols" }, [
       h("div", { cls: "panel" }, [h("table", null, [h("thead", null, [h("tr", null, [h("th", { text: "Metric" }), h("th", { cls: "num", text: "A · " + c.a.run_id }), h("th", { cls: "num", text: "B · " + c.b.run_id }), h("th", { cls: "num", text: "B − A" })])]), tb])]),
@@ -678,6 +953,102 @@ function renderCompare() {
   });
 }
 
+/* ---------- live: the Colab VM's progress.json, log and archived scores (/api/state) ---------- */
+var GATE = 2 / 7 * 100;
+function problemLines(log) {
+  var keys = ["EVAL_ERROR", "Traceback", "Exception", "checksum", "MD5", "NO_CUDA"];
+  return (log || "").split("\n").filter(function (line) { return keys.some(function (k) { return line.indexOf(k) !== -1; }); }).slice(-8);
+}
+function renderLive(state) {
+  S.live = state;
+  var p = state.progress || {}, resolved = Number(p.resolved_so_far || 0), total = Number(p.total || 0), phase = p.phase || "waiting";
+  var score = Number(state.score || 0), rt = state.run_times || {};
+  $("l-score").replaceChildren(score.toFixed(1), h("small", { text: "%" }));
+  var gate = total >= 7 ? (resolved >= 2 ? "gate met" : "gate not met") : "gate needs 7 tasks";
+  var secs = rt.started_at ? ((rt.finished_at ? new Date(rt.finished_at) : new Date()) - new Date(rt.started_at)) / 1000 : null;
+  var meta = [
+    h("b", { text: (p.resolution || (resolved + " / " + total)) + " resolved" }), " · ",
+    h("span", { text: phase + (total ? " " + (p.index || 0) + "/" + total : "") }), " · ",
+    h("span", { text: gate, tip: "Smoke-test gate: at least 2 of 7 tasks resolved (≈28.6%). Judged once 7 tasks are scored; below it a change is not worth a leaderboard submission." }),
+    secs != null ? " · " : "", secs != null ? h("span", { text: "run time " + dur(secs) + (rt.finished_at ? "" : " (running)") }) : null, " · ",
+    h("span", { cls: "dim", text: "last download " + (localTime(state.fetched_at) || "—") })
+  ];
+  $("l-meta").replaceChildren.apply($("l-meta"), meta.filter(function (x) { return x != null; }));
+  var env = state.env || {}, bits = [env.session, env.hardware, env.runtime_status, env.balance].filter(Boolean);
+  $("l-env").replaceChildren(h("span", { text: bits.length ? bits.join(" · ") : "Colab session not polled" }));
+  var highlights = problemLines(state.log);
+  $("live-strip").className = "panel live" + (phase === "error" || highlights.length ? " bad" : "");
+  if (S.tab === "live") drawLive(state, highlights);
+}
+function drawLive(state, highlights) {
+  var p = state.progress || {}, total = Number(p.total || 0), bits = [p.phase || "waiting"];
+  if (total) bits.push((p.index || 0) + " / " + total);
+  if (p.instance_id) bits.push(p.instance_id);
+  if (p.resolution) bits.push(p.resolution);
+  var text = bits.join(" · ");
+  if (p.message) text += "\n" + p.message;
+  var last = (state.log || "").trim().split("\n").pop() || "";
+  if (last && text.indexOf(last) === -1) text += "\n" + last;
+  if (highlights.length) text += "\n" + highlights.join("\n");
+  if (state.notice) text += "\n" + state.notice;
+  else if (!p.phase && state.error) text += "\n" + state.error;
+  else if (state.log_error) text += "\n" + state.log_error;
+  $("l-note").textContent = text || "No progress yet.";
+  $("l-status").className = p.phase === "error" || highlights.length ? "panel bad" : "panel";
+
+  $("l-log-src").textContent = (state.log_path || "experiments/scores/latest/bootstrap.log") + (state.notice ? " — " + state.notice : "");
+  var box = $("l-log"), nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+  box.textContent = state.log || state.log_error || "No saved log yet. The page keeps experiments/scores/latest/bootstrap.log and only replaces it when Colab still has the file.";
+  if (nearBottom) box.scrollTop = box.scrollHeight;
+
+  var points = (state.runs || []).slice().reverse().map(function (r) { return { label: localTime(r.id).slice(5, 16), score: Number(r.score || 0), detail: r.resolution || r.phase }; });
+  if (p.phase === "task" || p.phase === "starting_vllm") points.push({ label: "now", score: Number(state.score || 0), detail: p.phase });
+  drawScoreChart(points);
+
+  var tasks = (p.tasks || []).slice(), title = "This run on the VM", note = "";
+  if (p.instance_id && !tasks.some(function (t) { return t.instance_id === p.instance_id; })) tasks.push({ instance_id: p.instance_id + " (running)", resolved: null, tool_calls: "", patch_length: "" });
+  if (!tasks.length) {
+    var past = (state.runs || []).find(function (r) { return (r.tasks || []).length; });
+    if (past) { tasks = past.tasks; title = "Last finished run"; note = past.id + " · " + (past.resolution || "") + ". The VM has not scored a task yet."; }
+  }
+  $("l-tasks-title").textContent = title;
+  $("l-tasks-empty").hidden = tasks.length > 0 && !note;
+  $("l-tasks-empty").textContent = note || "No task result yet.";
+  $("l-tasks").replaceChildren.apply($("l-tasks"), tasks.map(function (t) {
+    return h("tr", null, [h("td", { text: t.instance_id || "" }),
+      h("td", { cls: t.resolved == null ? "dim" : (t.resolved ? "yes" : "no"), text: t.resolved == null ? "…" : (t.resolved ? "yes" : "no") }),
+      h("td", { cls: "num", text: fmt(t.tool_calls) }), h("td", { cls: "num" + (t.patch_length === 0 ? " no" : ""), text: fmt(t.patch_length) })]);
+  }));
+
+  var runs = state.runs || [];
+  $("l-runs").replaceChildren.apply($("l-runs"), runs.length ? runs.map(function (r) {
+    return h("tr", null, [h("td", { text: localTime(r.id) }), h("td", { cls: "num", text: Number(r.score || 0).toFixed(1) + "%" }), h("td", { text: r.resolution || "—" }), h("td", { cls: r.phase === "error" ? "no" : "", text: r.phase || "" }), h("td", { cls: "hint", text: r.message || "" })]);
+  }) : [h("tr", null, [h("td", { colspan: 5, cls: "empty", text: "No finished run yet." })])]);
+}
+function drawScoreChart(points) {
+  var svg = $("l-chart"), w = 1280, hh = 260, left = 36, right = 12, top = 16, bottom = 42, iw = w - left - right, ih = hh - top - bottom;
+  svg.setAttribute("viewBox", "0 0 " + w + " " + hh); svg.replaceChildren();
+  function el(n, at, text) { var e = document.createElementNS("http://www.w3.org/2000/svg", n); Object.keys(at).forEach(function (k) { e.setAttribute(k, at[k]); }); if (text != null) e.textContent = text; svg.appendChild(e); return e; }
+  el("line", { x1: left, y1: top + ih, x2: left + iw, y2: top + ih, stroke: "#d5dde6" });
+  [0, 50, 100].forEach(function (t) { var y = top + ih - t / 100 * ih; el("line", { x1: left, y1: y, x2: left + iw, y2: y, stroke: "#eef2f6" }); el("text", { x: 4, y: y + 4, fill: "#5c6b7a", "font-size": 11 }, String(t)); });
+  var gy = top + ih - GATE / 100 * ih;
+  el("line", { x1: left, y1: gy, x2: left + iw, y2: gy, stroke: "#c47b12", "stroke-dasharray": "4 4" });
+  el("text", { x: left + 6, y: gy - 4, fill: "#c47b12", "font-size": 11 }, "2/7 gate");
+  if (!points.length) { el("text", { x: left + 12, y: top + 28, fill: "#5c6b7a", "font-size": 14 }, "No evaluation has been archived yet."); return; }
+  var gap = iw / points.length, bw = Math.min(48, gap * 0.55);
+  points.forEach(function (pt, i) {
+    var x = left + i * gap + (gap - bw) / 2, bh = Math.max(10, pt.score / 100 * ih), y = top + ih - bh;
+    var bar = el("rect", { x: x, y: y, width: bw, height: bh, rx: 4, fill: pt.score <= 0 ? "#c43c3c" : (pt.score + 0.01 >= GATE ? "#1f8a4c" : "#2f6feb") });
+    var tt = document.createElementNS("http://www.w3.org/2000/svg", "title"); tt.textContent = pt.label + " · " + pt.score.toFixed(1) + "% · " + (pt.detail || ""); bar.appendChild(tt);
+    el("text", { x: x + bw / 2, y: y - 6, "text-anchor": "middle", fill: "#1c2430", "font-size": 12 }, pt.score.toFixed(0) + "%");
+    el("text", { x: x + bw / 2, y: top + ih + 16, "text-anchor": "middle", fill: "#5c6b7a", "font-size": 11 }, pt.label);
+    el("text", { x: x + bw / 2, y: top + ih + 30, "text-anchor": "middle", fill: "#5c6b7a", "font-size": 11 }, pt.detail || "");
+  });
+}
+function pollLive() {
+  getJSON("/api/state").then(renderLive).catch(function () { $("l-meta").textContent = "page could not read /api/state"; });
+}
+
 /* ---------- plumbing ---------- */
 function render() {
   var r = S.run;
@@ -686,11 +1057,12 @@ function render() {
   if (S.tab === "diag") renderDiag();
   if (S.tab === "config") renderConfig();
   if (S.tab === "compare") renderCompare();
+  if (S.tab === "live" && S.live) drawLive(S.live, problemLines(S.live.log));
 }
 function showTab(name) {
   S.tab = name; hashSet("tab", name);
   Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"), function (t) { t.classList.toggle("on", t.dataset.tab === name); });
-  ["tasks", "diag", "config", "compare"].forEach(function (n) { $("tab-" + n).hidden = n !== name; });
+  ["live", "tasks", "diag", "config", "compare"].forEach(function (n) { $("tab-" + n).hidden = n !== name; });
   render();
 }
 function hashGet(k) { var m = new URLSearchParams(location.hash.slice(1)); return m.get(k) || ""; }
@@ -729,8 +1101,13 @@ $("t-expand").addEventListener("click", function () { S.openAll = !S.openAll; th
 Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"), function (t) { t.addEventListener("click", function () { showTab(t.dataset.tab); }); });
 Array.prototype.forEach.call(document.querySelectorAll("#subtabs .tab"), function (t) { t.addEventListener("click", function () { showSub(t.dataset.sub); }); });
 
+Array.prototype.forEach.call(document.querySelectorAll("[data-tip]"), function (el) { addTip(el, el.dataset.tip); });
+$("l-open").addEventListener("click", function (e) { e.preventDefault(); showTab("live"); });
+
 showTab(hashGet("tab") || "tasks");
 loadRuns();
+pollLive();
+setInterval(pollLive, 3000);
 setInterval(function () { if (S.run && S.run.status === "running") loadRun(S.run.run_id); }, 20000);
 </script>
 </body>
