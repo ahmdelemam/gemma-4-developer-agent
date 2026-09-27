@@ -37,10 +37,10 @@ The bootstrap pins vllm 0.19.1, transformers 5.13.1, tokenizers 0.22.2 and prome
 Start the local page and leave it running. It does not create a Colab session or allocate a GPU:
 
 ```bash
-python scripts/colab_ui.py
+python scripts/ui/colab_ui.py
 ```
 
-Open http://127.0.0.1:8765. `scripts/colab_ui.py` serves `scripts/colab_status.html` and polls `src/eval/colab_progress.py`, which downloads the two remote files into:
+Open http://127.0.0.1:8765. `scripts/ui/colab_ui.py` serves `scripts/ui/status.html` (and `debug.html` at `/debug`) and polls `src/eval/colab_progress.py`, which downloads the two remote files into:
 
 - `experiments/scores/latest/progress.json`
 - `experiments/scores/latest/bootstrap.log`

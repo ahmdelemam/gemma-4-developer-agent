@@ -7,7 +7,7 @@
     python scripts/colab.py pull [--force]    # copy /content/results to experiments/runs/<run_id>/
     python scripts/colab.py auth              # check the colab CLI login and list sessions
 
-The dashboard is separate: python scripts/colab_ui.py -> http://127.0.0.1:8765 (/debug).
+The dashboard is separate: python scripts/ui/colab_ui.py -> http://127.0.0.1:8765 (/debug).
 Works on Windows and macOS (no ssh/rsync): uses `colab upload` and `colab exec` only.
 
 launch --data kaggle (default): the VM downloads only the selected tasks' files from the
@@ -200,7 +200,7 @@ def cmd_launch(args: argparse.Namespace) -> int:
         print(started)
         return 1
     print(f"run {args.run_id} started on {args.session} with {len(ids)} tasks")
-    print("watch: python scripts/colab.py follow   or   python scripts/colab_ui.py -> http://127.0.0.1:8765")
+    print("watch: python scripts/colab.py follow   or   python scripts/ui/colab_ui.py -> http://127.0.0.1:8765")
     return 0
 
 

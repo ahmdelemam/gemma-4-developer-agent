@@ -11,14 +11,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from eval import run_store
 from eval.colab_progress import SESSION, download_progress, scores_dir, snapshot
 from eval.colab_pull import pull_results, sync_run_dir
 
-HTML = Path(__file__).with_name("colab_status.html")
-DEBUG_HTML = Path(__file__).with_name("colab_debug.html")
+HTML = Path(__file__).with_name("status.html")
+DEBUG_HTML = Path(__file__).with_name("debug.html")
 HOST = "127.0.0.1"
 PORT = 8765
 
