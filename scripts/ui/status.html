@@ -29,7 +29,7 @@
 </head>
 <body>
   <main>
-    <h1>Evaluation scores</h1>
+    <h1 style="display:flex;justify-content:space-between;align-items:baseline">Evaluation scores <a href="/debug" style="font-size:14px;font-weight:600;color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:4px 10px;background:#fff">Debug mode</a></h1>
     <p id="env" class="sub">Loading the Colab session…</p>
     <div class="hero">
       <div id="score" class="score">—</div>
@@ -61,6 +61,22 @@
   <script>
     var GATE = 2 / 7 * 100;
     function text(id, value) { document.getElementById(id).textContent = value; }
+    function localTime(s) {
+      // Stored times are UTC (ISO, or run-folder stamps like 20260927T100617Z[-hash]); show them in local time.
+      if (!s) return "";
+      var m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(s);
+      var d = m ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6])) : new Date(s);
+      if (isNaN(d)) return String(s);
+      var p = function (n) { return String(n).padStart(2, "0"); }, off = -d.getTimezoneOffset();
+      return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()) +
+        " (UTC" + (off >= 0 ? "+" : "-") + Math.floor(Math.abs(off) / 60) + (Math.abs(off) % 60 ? ":" + p(Math.abs(off) % 60) : "") + ")";
+    }
+    function runTime(rt) {
+      if (!rt || !rt.started_at) return "";
+      var secs = Math.max(0, Math.round(((rt.finished_at ? new Date(rt.finished_at) : new Date()) - new Date(rt.started_at)) / 1000));
+      var h = Math.floor(secs / 3600), m = Math.floor(secs % 3600 / 60);
+      return " · run time " + (h ? h + "h " : "") + (h || m ? m + "m " : "") + (secs % 60) + "s" + (rt.finished_at ? "" : " (running)");
+    }
     function render(state) {
       var progress = state.progress || {};
       var resolved = Number(progress.resolved_so_far || 0);
@@ -69,7 +85,7 @@
       var phase = progress.phase || "waiting";
       document.getElementById("score").innerHTML = score.toFixed(1) + "<small>%</small>";
       var gate = total >= 7 ? (resolved >= 2 ? "gate met" : "gate not met") : "gate needs 7 tasks";
-      text("meta", (progress.resolution || (resolved + " / " + total)) + " resolved · " + phase + " · " + gate + "\nlast download " + (state.fetched_at || "—"));
+      text("meta", (progress.resolution || (resolved + " / " + total)) + " resolved · " + phase + " · " + gate + runTime(state.run_times) + "\nlast download " + (localTime(state.fetched_at) || "—"));
       var env = state.env || {};
       var envBits = [env.session, env.hardware, env.runtime_status, env.balance].filter(Boolean);
       text("env", envBits.length ? envBits.join(" · ") : "Colab session not polled");
@@ -81,7 +97,7 @@
     }
     function chartPoints(state) {
       var points = (state.runs || []).slice().reverse().map(function (run) {
-        return { label: run.id.slice(4, 13), score: Number(run.score || 0), detail: run.resolution || run.phase };
+        return { label: localTime(run.id).slice(5, 16), score: Number(run.score || 0), detail: run.resolution || run.phase };
       });
       var progress = state.progress || {};
       if (progress.phase === "task" || progress.phase === "starting_vllm") {
@@ -227,7 +243,7 @@
       }
       runs.forEach(function (run) {
         var row = document.createElement("tr");
-        [run.id, Number(run.score || 0).toFixed(1) + "%", run.resolution || "—", run.phase || "", run.message || ""].forEach(function (value) {
+        [localTime(run.id), Number(run.score || 0).toFixed(1) + "%", run.resolution || "—", run.phase || "", run.message || ""].forEach(function (value) {
           var cell = document.createElement("td");
           cell.textContent = value;
           row.appendChild(cell);

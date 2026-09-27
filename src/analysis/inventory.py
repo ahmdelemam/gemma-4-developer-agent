@@ -31,7 +31,7 @@ def main() -> None:
         "",
     ]
     if not tasks_path.is_file():
-        lines.append("tasks.jsonl missing. Run `bash scripts/download_kaggle_data.sh` after adding Kaggle credentials.")
+        lines.append("tasks.jsonl missing. Download the competition files into data/ after adding Kaggle credentials.")
         OUT.parent.mkdir(parents=True, exist_ok=True)
         OUT.write_text("\n".join(lines) + "\n")
         print(OUT.read_text())
