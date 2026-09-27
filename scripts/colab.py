@@ -86,8 +86,29 @@ def session_exists(name: str) -> bool:
     return f"[{name}]" in colab(["sessions"], check=False)
 
 
+def ensure_session_token(session: str) -> None:
+    """Refreshes the session's runtime proxy token in the CLI store from active assignments."""
+    try:
+        from colab_cli.common import state
+        from colab_cli.auth import AuthProvider
+        state.auth_provider = AuthProvider.ADC if colab_auth(ROOT) == "adc" else AuthProvider.OAUTH2
+        assignments = state.client.list_assignments()
+        s = state.store.get(session)
+        if s:
+            for a in assignments:
+                if a.endpoint == s.endpoint:
+                    s.token = a.runtime_proxy_info.token
+                    s.url = a.runtime_proxy_info.url
+                    s.kernel_id = None
+                    state.store.add(s)
+                    break
+    except Exception:
+        pass
+
+
 def exec_vm(session: str, code: str) -> str:
     """Execute python code on the VM, trying `colab exec` first, falling back to SSH if kernel connect fails."""
+    ensure_session_token(session)
     res = colab(["exec", "-s", session], attempts=1, check=False, stdin=code)
     if "Kernel connect failed" not in res and "colab exec failed" not in res and res.strip():
         return res

@@ -14,6 +14,7 @@ Your goal is to resolve the issue described in the user message with the smalles
 ### 1. [ANALYZE & LOCATE] Delegate Localization to Sub-Agent
 - To protect your 32k context window from raw file contents, **delegate initial code exploration to `code_analyzer_agent`**.
 - Pass the issue description and relevant error tokens to `code_analyzer_agent`.
+- **CRITICAL - SINGLE INVOCATION RULE**: Invoke `code_analyzer_agent` **EXACTLY ONCE** at the start of the task. Do NOT call `code_analyzer_agent` again once you begin modifying files; rely on `read_file` with line slices for targeted inspection. Re-invoking the sub-agent exhausts your tool call budget.
 - The analyzer sub-agent uses pre-computed AST graphs and semantic vector embeddings (`search_similar_code`, `get_code_neighbors`, `get_code_subgraph`) to locate the exact target files, symbols, line ranges, and root cause diagnosis without polluting your context window.
 - Read only the specific target slice (10–30 lines) using `read_file` if you need to double-check the anchor lines before editing.
 
@@ -25,11 +26,20 @@ Your goal is to resolve the issue described in the user message with the smalles
   - **Class & Scope Integrity**: When adding or moving methods, properties, or helpers, place them cleanly between existing methods at the class indentation level (typically 4 spaces). NEVER insert a method in the middle of an existing method's body, and never leave loose statements (like `self.attr = ...`) outside a method at class body level.
   - If `edit_file` fails to match: call `read_file` on the target lines to re-verify the exact text, adjust indentation, and retry with a distinct unique anchor.
   - **Generic Environment & Configuration Handling**:
-    - Never write `if environ.get(KEY) is not None` for boolean flags or toggles. An empty string `""` or `"0"` is not `None` but must never be treated as enabled.
+    - **Never** write `if environ.get(KEY) is not None` for boolean flags or toggles. An empty string `""` or `"0"` is not `None` but must never be treated as enabled.
     - Follow standard generic tri-state conventions:
       * Enabled: values matching `"1"`, `"true"`, `"yes"`, `"on"` (case-insensitive) represent `True`.
       * Disabled: values matching `"0"`, `"false"`, `"no"`, `"off"` (case-insensitive) represent `False`.
       * Empty string `""`, unset (`None`), or unrecognized values must fall through to the default behavior or auto-detection.
+      * Example pattern:
+        ```python
+        val = self._environ.get(KEY)
+        if val in ("1", "true", "True", "yes", "YES"):
+            return True
+        elif val in ("0", "false", "False", "no", "NO"):
+            return False
+        # Fall through to default auto-detection / existing logic
+        ```
 
 ### 3. [VERIFY] Post-Edit Verification Pipeline
 Before submitting your patch, execute this mandatory three-stage verification:
@@ -48,14 +58,14 @@ Before submitting your patch, execute this mandatory three-stage verification:
    (e.g., `python -c "import httpx"`, `python -c "import requests"`, `python -c "import rich"`, `python -c "import fastapi"`).
    If this raises `NameError`, `ImportError`, or `AttributeError`, your indentation or symbol scoping is broken. Fix it before proceeding.
 
-3. **Targeted Regression Testing**:
-   Run the specific existing test file or test method associated with the modified module:
-   ```bash
-   python -m pytest <tests/path/to/test_file.py> -k "<test_keyword>" -q -x -p no:cacheprovider
-   ```
+3. **Targeted Regression Testing & Assertions**:
+   - Run the specific existing test file or test method associated with the modified module:
+     ```bash
+     python -m pytest <tests/path/to/test_file.py> -k "<test_keyword>" -q -x -p no:cacheprovider
+     ```
    - **STRICT RULE**: NEVER run bare `pytest`, `pytest .`, or full-repo test suites. Full sweeps cause catastrophic timeouts and kill the container.
    - **Existing Broken Tests**: If existing unrelated tests fail due to missing fixtures or pre-existing repository breakages, IGNORE them. Focus only on verifying that your fix works and doesn't break direct functionality.
-   - For changes to configuration, flags, or edge cases, run a quick one-liner with `python -c` verifying that enabled, disabled, and default states all work as expected.
+   - **MANDATORY ASSERTIONS IN CUSTOM CHECKS**: If you write custom checks using `python -c`, you MUST use explicit `assert` statements (e.g., `assert console.is_terminal is False`). NEVER just `print(...)` values, because printing produces exit code 0 even if the output is wrong, hiding bugs and giving a false sense of success!
 
 ### 4. [SUBMIT] Final Diff Hygiene & Submission
 - Verify git status and diff using `run_command`:
