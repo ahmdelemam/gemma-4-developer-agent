@@ -20,6 +20,9 @@
 
 Library code shared by these scripts lives in `src/` (for example `src/eval/`), not in `scripts/`.
 
+Claude Code skills keep their own Python helpers in `.claude/skills/<skill>/scripts/`
+(`analyze-run/scripts/digest.py`: eval-run digests for failure analysis).
+
 ## Other rules
 
 - `agent/` is the exact submission tree; only files that `agent/agent.yaml` references are packed.
