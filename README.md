@@ -44,6 +44,8 @@ python scripts/colab_ui.py
 
 Open http://127.0.0.1:8765. The page shows the score, a chart of past runs, the current phase, the task table, and the live log. Copies are kept in `experiments/scores/latest/progress.json` and `experiments/scores/latest/bootstrap.log`. If the Colab disk disappears, the page keeps those files instead of replacing the view with a download error.
 
+<img width="896" height="1085" alt="Screenshot 2026-09-26 at 20 38 12" src="https://github.com/user-attachments/assets/843575a0-4812-4b60-a53b-addf15050739" />
+
 The same progress line in a terminal:
 
 ```bash
