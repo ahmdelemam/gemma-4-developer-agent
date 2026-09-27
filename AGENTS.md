@@ -15,7 +15,7 @@
 |---|---|
 | `scripts/colab.py` | Colab eval CLI: `launch`, `follow`, `pull`, `auth` |
 | `scripts/run_eval.py` | Runs on the Colab VM: setup (task data + pinned wheels), then the eval |
-| `scripts/ui/server.py` (+ `status.html`, `debug.html`) | Local score page and Debug mode |
+| `scripts/ui/server.py` (+ `dashboard.html`) | Local eval dashboard: live Colab status, scores and run debugging |
 | `scripts/submission.py` | `pack` and `submit` the agent |
 
 Library code shared by these scripts lives in `src/` (for example `src/eval/`), not in `scripts/`.

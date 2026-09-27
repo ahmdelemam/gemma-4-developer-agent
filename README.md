@@ -37,7 +37,7 @@ python scripts/submission.py submit "short note"
 | Script | What it does |
 |---|---|
 | `scripts/colab.py` | Colab eval CLI: `launch`, `follow`, `pull`, `auth` |
-| `scripts/ui/` | Local score page and Debug mode: `server.py` serves `status.html` and `debug.html` |
+| `scripts/ui/` | Local eval dashboard: `server.py` serves `dashboard.html` (live Colab status, scores, run debugging) |
 | `scripts/run_eval.py` | Runs on the Colab VM: setup (data + pinned wheels), then the eval; uploaded by `colab.py launch` |
 | `scripts/submission.py` | Pack `agent/` into `submissions/submission.zip` and submit it |
 

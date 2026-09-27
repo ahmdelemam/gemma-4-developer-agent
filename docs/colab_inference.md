@@ -40,21 +40,25 @@ Start the local page and leave it running. It does not create a Colab session or
 python scripts/ui/server.py
 ```
 
-Open http://127.0.0.1:8765. `scripts/ui/server.py` serves `scripts/ui/status.html` (and `debug.html` at `/debug`) and polls `src/eval/colab_progress.py`, which downloads the two remote files into:
+Open http://127.0.0.1:8765. `scripts/ui/server.py` serves the dashboard `scripts/ui/dashboard.html` (also at `/debug`) and polls `src/eval/colab_progress.py`, which downloads the two remote files into:
 
 - `experiments/scores/latest/progress.json`
 - `experiments/scores/latest/bootstrap.log`
 
 The page reads those local files. A missing remote file does not erase them. A finished or failed run is also copied to `experiments/scores/<timestamp>/`.
 
-What you see:
+What you see (hover the small ? icon next to any label, column header or tab for a hint on what it means and why it matters):
 
+- **Live strip** (top of every tab). Live score, phase, gate, run time, last download and the Colab session line. It turns red on an error.
+- **Live tab.** The sections below.
 - **Score.** Resolved tasks over the slice, as a percent. The chart marks the 2/7 gate.
 - **Current status.** Phase, task index, the progress message, and the latest log line. A real failure (checksum mismatch, traceback, `EVAL_ERROR`) is shown in full.
 - **Live log.** The tail of `experiments/scores/latest/bootstrap.log`, with download-bar spam collapsed to the latest line.
 - **This run.** Per-task resolved, tool calls, and patch length. Until the current install scores a task, the table shows the last finished run instead of an empty list.
 - **Past runs.** Each archived score, resolution, phase, and error message.
 - **Session line.** `gemma-eval` hardware, IDLE or BUSY, and the compute-unit balance from `colab status` and `colab usage`.
+- **Tasks, Diagnostics, Config, Compare tabs.** Per-task traces and run-level debugging of the synced runs in `experiments/runs/`.
+- **Charts.** Diagnostics: budget use per task (tool calls vs wall time against the caps) and outcome by repo. Task detail: prompt tokens per model call and the tool calls in order (errors, compactions, nudges); click a mark to open it.
 
 The same one-line progress in a terminal:
 
