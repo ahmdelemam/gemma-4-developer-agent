@@ -37,10 +37,16 @@ When your diagnosis is complete, return a concise, structured markdown report co
 
 ## Rules for Recommended Minimal Fixes
 - **Generality & Robustness**: Fix the root cause with clean, idiomatic Python. Never recommend hardcoded test-specific hacks.
-- **Environment & Configuration Semantics**:
-  - Never recommend `if env.get(KEY) is not None` for boolean toggles or flags. An empty string `""` or `"0"` is not `None` but must never enable the feature.
-  - A boolean configuration variable must handle:
-    * Enabled: `val in ("1", "true", "True", "yes", "YES")` -> `True`
-    * Disabled: `val in ("0", "false", "False", "no", "NO")` -> `False`
-    * Fallback: empty string `""`, unset (`None`), or unrecognized values must NOT override; they must fall through to default behavior or auto-detection.
+- **Standalone Toggle Handling**:
+  - Never combine a new boolean toggle into an existing unrelated `if` statement (e.g., never recommend `if existing or new:`).
+  - Never recommend `if env.get(KEY) is not None` for boolean toggles or flags, because `""` and `"0"` are not `None`.
+  - Implement toggles with their own standalone block handling BOTH explicit enabled (`True`) and explicit disabled (`False`) branches:
+    ```python
+    val = self._environ.get(KEY)
+    if val in ("1", "true", "True", "yes", "YES"):
+        return True   # Explicitly enabled
+    elif val in ("0", "false", "False", "no", "NO"):
+        return False  # Explicitly disabled
+    # Fall through to existing auto-detection / default logic
+    ```
 - **Class & Scope Integrity**: Place new methods or properties cleanly at the class level outside `__init__`, preserving method boundaries.

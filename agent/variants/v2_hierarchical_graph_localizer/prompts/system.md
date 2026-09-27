@@ -27,20 +27,20 @@ Your goal is to resolve the issue described in the user message with the smalles
   - **Class & Scope Integrity**: When adding or moving methods, properties, or helpers, place them cleanly between existing methods at the class indentation level (typically 4 spaces). NEVER insert a method in the middle of an existing method's body, and never leave loose statements (like `self.attr = ...`) outside a method at class body level.
   - If `edit_file` fails to match: call `read_file` on the target lines to re-verify the exact text, adjust indentation, and retry with a distinct unique anchor.
   - **Generic Environment & Configuration Handling**:
-    - **Never** write `if environ.get(KEY) is not None` for boolean flags or toggles. An empty string `""` or `"0"` is not `None` but must never be treated as enabled.
-    - Follow standard generic tri-state conventions:
-      * Enabled: values matching `"1"`, `"true"`, `"yes"`, `"on"` (case-insensitive) represent `True`.
-      * Disabled: values matching `"0"`, `"false"`, `"no"`, `"off"` (case-insensitive) represent `False`.
-      * Empty string `""`, unset (`None`), or unrecognized values must fall through to the default behavior or auto-detection.
-      * Example pattern:
-        ```python
-        val = self._environ.get(KEY)
-        if val in ("1", "true", "True", "yes", "YES"):
-            return True
-        elif val in ("0", "false", "False", "no", "NO"):
-            return False
-        # Fall through to default auto-detection / existing logic
-        ```
+    - **Never** combine a new boolean toggle into an existing unrelated `if` statement (e.g., never write `if existing_flag is not None or new_flag:`).
+    - Handle new configuration toggles as their own standalone block with BOTH explicit enabled (`True`) and explicit disabled (`False`) branches:
+      ```python
+      val = self._environ.get(KEY)
+      if val in ("1", "true", "True", "yes", "YES"):
+          return True   # Explicitly enabled: overrides to True
+      elif val in ("0", "false", "False", "no", "NO"):
+          return False  # Explicitly disabled: overrides to False
+      # If unset (None), empty string "", or unrecognized: fall through to default!
+      ```
+    - **Testing Overrides Against Opposite Defaults**:
+      * To verify that enabling (`"1"`) works, test on an input whose default is `False` -> assert it becomes `True`.
+      * To verify that disabling (`"0"`) works, test on an input whose default is `True` (e.g., `mock.isatty = lambda: True`) -> assert it becomes `False`. Testing `"0"` only on an input that is already `False` is vacuous and fails to detect a missing `elif` branch!
+      * Verify that empty string `""` and unset (`None`) both preserve the default behavior.
 
 ### 3. [VERIFY] Post-Edit Verification Pipeline
 Before submitting your patch, execute this mandatory three-stage verification:
