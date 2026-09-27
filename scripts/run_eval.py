@@ -16,6 +16,7 @@ import datetime as dt
 import json
 import os
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -204,6 +205,104 @@ def kaggle_context_configs() -> tuple[object | None, object | None]:
     return compaction, cache
 
 
+# --------------------------------------------------------------------------- task sandbox deps
+# The subprocess sandbox's venv sees the VM's own packages (starlette 1.7 for vLLM, current
+# Pygments), which break old snapshots: fastapi pins starlette<0.51, old rich tests expect
+# Pygments<=2.15. Each task venv gets the snapshot's declared deps, pinned by its lock file
+# when it has one, else as of the task date (uv --exclude-newer), shadowing the VM copies.
+# Local sandbox only; Kaggle uses Docker.
+# Test-only modules the hidden tests import that neither the VM nor data/wheels provides.
+TEST_EXTRAS = {"fastapi/fastapi": ["inline-snapshot", "dirty-equals"]}
+# Never shadow the VM's test runner and its plugins (same skip list as the Kaggle sandbox).
+SKIP_DEPS = {"python", "pytest", "pluggy", "pip", "setuptools", "wheel"}
+# fastapi tests pin request headers; with brotli/zstd importable httpx sends "accept-encoding:
+# gzip, deflate, br, zstd". Kaggle has neither. They come with httpbin (installed for requests'
+# tests), whose pytest plugin loads in every run and imports brotlicffi, so fastapi venvs also
+# get a no-op pytest_httpbin (fastapi tests never use it).
+HIDDEN_MODULES = {"fastapi/fastapi": ("brotli", "brotlicffi", "zstandard")}
+NOOP_PACKAGES = {"fastapi/fastapi": ("pytest_httpbin",)}
+
+
+def _req_name(req: str) -> str:
+    return re.sub(r"[-_.]+", "-", re.split(r"[\s<>=!~;\[]", req.strip(), 1)[0]).lower()
+
+
+def _poetry_spec(spec: str) -> str:
+    spec = spec.replace(" ", "")
+    if spec in ("", "*"):
+        return ""
+    if spec.startswith("^"):
+        nums = [int(n) for n in re.findall(r"\d+", spec)]
+        i = next((k for k, n in enumerate(nums) if n), len(nums) - 1)
+        return f">={spec[1:]},<{'.'.join(map(str, nums[:i] + [nums[i] + 1]))}"
+    return spec if spec[0] in "<>=!~" else "==" + spec
+
+
+def task_requirements(ws: Path) -> list[str]:
+    """Runtime deps the snapshot declares: PEP 621, Poetry, or a setup.py requirement list."""
+    import tomllib
+
+    reqs: list[str] = []
+    try:
+        meta = tomllib.loads((ws / "pyproject.toml").read_text(encoding="utf-8"))
+    except Exception:
+        meta = {}
+    reqs += meta.get("project", {}).get("dependencies", [])
+    for name, spec in meta.get("tool", {}).get("poetry", {}).get("dependencies", {}).items():
+        if isinstance(spec, dict):
+            if spec.get("optional") or "python" in spec:  # extras and old-Python backports
+                continue
+            spec = spec.get("version", "")
+        reqs.append(name + _poetry_spec(str(spec)))
+    setup_py = ws / "setup.py"
+    if not reqs and setup_py.is_file():
+        text = setup_py.read_text(encoding="utf-8", errors="replace")
+        ref = re.search(r"install_requires\s*=\s*(\w+|\[)", text)
+        if ref:
+            head = r"install_requires\s*=\s*" if ref.group(1) == "[" else rf"^{ref.group(1)}\s*=\s*"
+            body = re.search(head + r"\[(.*?)\]", text, re.S | re.M)
+            reqs += re.findall(r"""["']([A-Za-z0-9_.\-]+\s*[<>=!~][^"']*)["']""", body.group(1)) if body else []
+    locked: dict[str, str] = {}  # exact versions the repo's CI used (rich: poetry.lock pins Pygments)
+    for lock in ("poetry.lock", "uv.lock"):
+        try:
+            text = (ws / lock).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        locked.update((_req_name(n), v) for n, v in re.findall(r'^name = "([^"]+)"\nversion = "([^"]+)"', text, re.M))
+    reqs = [f"{_req_name(r)}=={locked[_req_name(r)]}" if _req_name(r) in locked else r for r in reqs]
+    return [r for r in reqs if _req_name(r) not in SKIP_DEPS]
+
+
+def install_task_deps(sandbox: object, sandbox_id: str, repo: str, created_at: str) -> None:
+    """Install the task's deps into its sandbox venv, resolved as of created_at. Once per venv."""
+    paths = sandbox.sandboxes.get(sandbox_id) or {}
+    venv = paths.get("venv")
+    if not venv or (venv / ".task_deps").exists():
+        return
+    reqs = task_requirements(paths["workspace"]) + TEST_EXTRAS.get(repo, [])
+    (venv / ".task_deps").touch()
+    for site in venv.glob("lib/python*/site-packages"):  # found before the VM's copies
+        for mod in HIDDEN_MODULES.get(repo, ()):
+            (site / f"{mod}.py").write_text('raise ImportError("not in the Kaggle sandbox")\n')
+        for pkg in NOOP_PACKAGES.get(repo, ()):
+            (site / pkg).mkdir(exist_ok=True)
+            for name in ("__init__.py", "plugin.py"):
+                (site / pkg / name).write_text("")
+    if not reqs:
+        return
+    base = [sys.executable, "-m", "uv", "pip", "install", "-q", "--python", str(venv / "bin" / "python"), "--reinstall"]
+    t0 = time.time()
+    # Without the date as a fallback: the declared ranges (starlette<0.51) still apply.
+    for date in dict.fromkeys([created_at, ""]):
+        res = subprocess.run(base + (["--exclude-newer", date] if date else []) + reqs,
+                             capture_output=True, text=True, timeout=300)
+        if res.returncode == 0:
+            print(f"  task deps ({len(reqs)}, as of {date[:10] or 'latest'}) in {time.time() - t0:.1f}s", flush=True)
+            return
+        print(f"  WARNING task deps as of {date[:10] or 'latest'} failed: {res.stderr.strip()[-300:]}", flush=True)
+    print("  WARNING task deps not installed; the sandbox uses the VM's packages", flush=True)
+
+
 # --------------------------------------------------------------------------- VM setup
 # `colab.py launch` uploads this file with /content/run.env and starts `python3 run_eval.py`.
 # setup() stages the selected tasks' data (Kaggle or Drive) and installs the scorer's pinned
@@ -364,6 +463,13 @@ def _install_packages() -> None:
     _pip("uninstall", "-y", "torchaudio", check=False, capture_output=True)
 
 
+def _install_sandbox_tools() -> None:
+    """uv resolves each task's period-correct deps (install_task_deps). Separate from the pins
+    check so VMs that already have the pins still get it."""
+    if subprocess.run([sys.executable, "-m", "uv", "--version"], capture_output=True).returncode != 0:
+        _pip("install", "-q", "uv")
+
+
 def setup() -> int:
     """VM entry point: stage data, install pins, then run main() in a fresh interpreter."""
     _load_run_env()
@@ -377,6 +483,7 @@ def setup() -> int:
         else:
             _stage_drive(dst)
         _install_packages()
+        _install_sandbox_tools()
     except Exception as exc:
         import traceback
 
@@ -600,6 +707,24 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
 
     sw_sub.build_sanitized_env = _patched_build_sanitized_env
 
+    # swegemma skips dependency installs for the subprocess sandbox; add period-correct task deps
+    # in both the agent and the grading sandbox. Tasks run one at a time, so current[] is safe.
+    import swegemma.evaluate as sw_eval
+    import swegemma.harness.agent_runner as sw_agent
+    import swegemma.harness.container_setup as sw_setup
+    import swegemma.harness.verification as sw_verify
+
+    current = {"created_at": ""}
+    _orig_install = sw_setup.install_test_dependencies
+
+    def _install_test_dependencies(docker, container_id, repo="", **kw):
+        _orig_install(docker, container_id, repo, **kw)
+        if isinstance(docker, sw_sub.SubprocessManager):
+            install_task_deps(docker, container_id, repo, current["created_at"])
+
+    for mod in (sw_setup, sw_agent, sw_verify, sw_eval):
+        mod.install_test_dependencies = _install_test_dependencies
+
     capture = install_raw_capture()
     versions = {}
     for mod in ("vllm", "swegemma", "adk_submission", "google.adk", "litellm", "torch"):
@@ -623,6 +748,7 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
             "python": platform.python_version(),
             "versions": versions,
             "sandbox": "subprocess",
+            "task_deps": "declared deps via uv --exclude-newer <task created_at>",
         },
         "config": config_snapshot(sub),
         "results": [],
@@ -645,6 +771,7 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
         )
         write_progress(results, progress)
         capture.take()
+        current["created_at"] = rows.get(task.instance_id, {}).get("created_at", "")
         t0 = time.time()
         crash = ""
         try:
