@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Eval debug</title>
+  <style>
+    :root { --ink: #1c2430; --muted: #5c6b7a; --faint: #8a97a5; --line: #d5dde6; --soft: #eef2f6; --bg: #f4f7fb; --green: #1f8a4c; --red: #c43c3c; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+    main { max-width: 1320px; margin: 0 auto; padding: 24px 18px 64px; }
+    h1 { font-size: 22px; margin: 0; }
+    h2 { font-size: 14px; margin: 22px 0 8px; }
+    h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); font-weight: 650; }
+    a { color: inherit; }
+    .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .btn, select, input[type=search], input[type=text] { font: inherit; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); padding: 5px 10px; }
+    .btn { cursor: pointer; font-weight: 600; color: var(--muted); text-decoration: none; }
+    .btn:hover { border-color: var(--faint); color: var(--ink); }
+    .sub { color: var(--muted); margin: 4px 0 0; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .panel { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+    .grow { flex: 1; }
+    textarea { width: 100%; min-height: 54px; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; color: var(--ink); }
+    .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 18px 0 12px; }
+    .tab { padding: 7px 12px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; font-weight: 600; user-select: none; }
+    .tab.on { color: var(--ink); border-bottom-color: var(--ink); }
+    .subtabs .tab { font-size: 13px; padding: 5px 10px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--soft); vertical-align: top; }
+    th { color: var(--muted); font-size: 12px; font-weight: 650; cursor: pointer; white-space: nowrap; }
+    tbody tr.click { cursor: pointer; }
+    tbody tr.click:hover { background: #f8fafc; }
+    tbody tr.sel { background: #f1f4f8; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .yes { color: var(--green); font-weight: 650; }
+    .no { color: var(--red); font-weight: 650; }
+    .dim { color: var(--faint); }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .kpi { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+    .kpi b { display: block; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+    .kpi span { color: var(--muted); font-size: 12px; }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12px; cursor: pointer; color: var(--muted); background: #fff; user-select: none; }
+    .chip.on { background: #e6ebf0; color: var(--ink); border-color: #c3ccd6; }
+    pre, .mono { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    pre { margin: 0; white-space: pre-wrap; word-break: break-word; background: #fafbfc; border: 1px solid var(--soft); border-radius: 8px; padding: 8px 10px; max-height: 520px; overflow: auto; }
+    .ev { border: 1px solid var(--soft); border-radius: 8px; margin: 6px 0; background: #fff; }
+    .ev > summary { list-style: none; cursor: pointer; padding: 6px 10px; display: flex; gap: 10px; align-items: baseline; }
+    .ev > summary::-webkit-details-marker { display: none; }
+    .ev[open] > summary { border-bottom: 1px solid var(--soft); }
+    .ev .body { padding: 8px 10px; }
+    .tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); min-width: 92px; }
+    .t { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 52px; }
+    .prev { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; font-size: 13px; }
+    .err .tag, .err .prev { color: var(--red); }
+    .msg { border-left: 2px solid var(--line); padding: 2px 0 2px 10px; margin: 8px 0; }
+    .role { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .jt { font: 12px/1.5 ui-monospace, SFMono-Regular, monospace; }
+    .jt details { margin-left: 14px; }
+    .jt summary { cursor: pointer; color: var(--muted); }
+    .jt .k { color: var(--ink); }
+    .jt .s { color: #3d5a73; white-space: pre-wrap; word-break: break-word; }
+    .jt .n { color: #6b4f8a; }
+    .jt .leaf { margin-left: 14px; }
+    .diff .add { color: var(--green); }
+    .diff .del { color: var(--red); }
+    .diff .hunk { color: var(--faint); }
+    .empty { color: var(--muted); padding: 14px 0; }
+    svg.spark { width: 100%; height: 90px; display: block; }
+    .hint { font-size: 12px; color: var(--muted); }
+    .bar { height: 6px; background: var(--soft); border-radius: 3px; overflow: hidden; min-width: 60px; }
+    .bar i { display: block; height: 100%; background: #9aa7b4; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Debug mode</h1>
+    <div class="row">
+      <button class="btn" id="refresh">Refresh</button>
+      <a class="btn" href="/">Scores</a>
+    </div>
+  </div>
+  <p class="sub" id="dirs"></p>
+
+  <div class="panel" style="margin-top:14px">
+    <div class="row">
+      <label class="hint">Run</label>
+      <select id="run" class="grow"></select>
+      <label class="hint">Compare with</label>
+      <select id="cmp" class="grow"><option value="">—</option></select>
+    </div>
+    <div style="margin-top:10px">
+      <textarea id="desc" placeholder="What does this run test? (saved to notes.json next to the run)"></textarea>
+      <div class="row" style="margin-top:6px"><button class="btn" id="save">Save description</button><span id="saved" class="hint"></span><span class="grow"></span><span id="meta" class="hint"></span></div>
+    </div>
+  </div>
+
+  <div class="tabs" id="tabs">
+    <div class="tab on" data-tab="tasks">Tasks</div>
+    <div class="tab" data-tab="diag">Diagnostics</div>
+    <div class="tab" data-tab="config">Config</div>
+    <div class="tab" data-tab="compare">Compare</div>
+  </div>
+
+  <section id="tab-tasks">
+    <div class="row" style="margin-bottom:8px">
+      <input type="search" id="q" placeholder="Filter tasks" class="grow">
+      <select id="f-repo"><option value="">All repos</option></select>
+      <select id="f-outcome"><option value="">All outcomes</option></select>
+      <select id="f-end"><option value="">All end reasons</option></select>
+      <select id="f-hint"><option value="">All diagnoses</option></select>
+    </div>
+    <div class="panel" style="padding:6px 10px">
+      <table>
+        <thead><tr id="thead"></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="pending" class="hint"></p>
+    </div>
+    <div id="detail" hidden>
+      <div class="top" style="margin-top:22px">
+        <h2 id="d-title" style="margin:0"></h2>
+        <span id="d-badges" class="hint"></span>
+      </div>
+      <div class="panel" style="margin-top:8px">
+        <div class="row hint"><span>Prompt tokens per model call (dashed: 32,768 limit)</span><span class="grow"></span><span id="d-ctx"></span></div>
+        <svg class="spark" id="spark"></svg>
+      </div>
+      <div class="tabs subtabs" id="subtabs">
+        <div class="tab on" data-sub="timeline">Timeline</div>
+        <div class="tab" data-sub="io">Model I/O</div>
+        <div class="tab" data-sub="tools">Tools</div>
+        <div class="tab" data-sub="patch">Patch &amp; tests</div>
+        <div class="tab" data-sub="issue">Issue</div>
+        <div class="tab" data-sub="json">Raw JSON</div>
+        <div class="tab" data-sub="log">Log</div>
+      </div>
+      <div id="sub-timeline">
+        <div class="row" style="margin-bottom:6px">
+          <div class="chips" id="types"></div>
+          <span class="grow"></span>
+          <select id="t-tool"><option value="">All tools</option></select>
+          <input type="search" id="t-q" placeholder="Search events">
+          <label class="hint"><input type="checkbox" id="t-err"> errors only</label>
+          <button class="btn" id="t-expand">Expand all</button>
+        </div>
+        <div id="events"></div>
+      </div>
+      <div id="sub-io" hidden>
+        <div class="row" style="margin-bottom:6px">
+          <label class="hint"><input type="checkbox" id="io-full"> show full context for each call (not only new messages)</label>
+          <span class="grow"></span>
+          <label class="hint"><input type="checkbox" id="io-raw"> raw JSON</label>
+        </div>
+        <div id="calls"></div>
+      </div>
+      <div id="sub-tools" hidden><div id="toolpairs"></div></div>
+      <div id="sub-patch" hidden></div>
+      <div id="sub-issue" hidden></div>
+      <div id="sub-json" hidden>
+        <div class="row" style="margin-bottom:6px">
+          <div class="chips" id="j-mode"><span class="chip on" data-mode="tree">Tree</span><span class="chip" data-mode="text">Text</span></div>
+          <select id="j-key"><option value="">All keys</option></select>
+          <input type="search" id="j-path" placeholder="Path, e.g. 0.response or result.test_output" style="min-width:260px">
+          <span class="grow"></span>
+          <span class="hint" id="j-info"></span>
+          <button class="btn" id="j-copy">Copy</button>
+        </div>
+        <div class="panel jt" id="jsonview"></div>
+      </div>
+      <div id="sub-log" hidden><pre id="logview"></pre></div>
+    </div>
+  </section>
+
+  <section id="tab-diag" hidden></section>
+  <section id="tab-config" hidden></section>
+  <section id="tab-compare" hidden></section>
+</main>
+<script>
+"use strict";
+var S = { runs: [], run: null, task: null, cmp: null, sort: { key: "", dir: 1 }, types: {}, tab: "tasks", sub: "timeline", openAll: false, jmode: "tree" };
+var LIMIT = 32768;
+
+function $(id) { return document.getElementById(id); }
+function h(tag, attrs, kids) {
+  var el = document.createElement(tag);
+  if (attrs) Object.keys(attrs).forEach(function (k) {
+    if (k === "text") el.textContent = attrs[k];
+    else if (k === "cls") el.className = attrs[k];
+    else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), attrs[k]);
+    else el.setAttribute(k, attrs[k]);
+  });
+  (kids || []).forEach(function (c) { if (c != null) el.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+  return el;
+}
+function dur(s) { if (s == null) return "—"; s = Math.max(0, Math.round(s)); var hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60); return (hh ? hh + "h " : "") + (hh || mm ? mm + "m " : "") + (s % 60) + "s"; }
+function runSecs(r) { var start = r && (r.started_at || r.created_at); if (!start) return null; var end = r.finished_at ? new Date(r.finished_at) : new Date(); return (end - new Date(start)) / 1000; }
+function localTime(s) {
+  // Stored times are UTC (ISO, or run-folder stamps like 20260927T100617Z[-hash]); show them in local time.
+  if (!s) return "";
+  var m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(s);
+  var d = m ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6])) : new Date(s);
+  if (isNaN(d)) return String(s);
+  var p = function (n) { return String(n).padStart(2, "0"); }, off = -d.getTimezoneOffset();
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()) +
+    " (UTC" + (off >= 0 ? "+" : "-") + Math.floor(Math.abs(off) / 60) + (Math.abs(off) % 60 ? ":" + p(Math.abs(off) % 60) : "") + ")";
+}
+function fmt(n) { return n == null || n === "" ? "—" : (typeof n === "number" ? n.toLocaleString() : String(n)); }
+function getJSON(url) { return fetch(url).then(function (r) { return r.json(); }); }
+function str(v) { return typeof v === "string" ? v : JSON.stringify(v, null, 2); }
+function tryParse(s) { if (typeof s !== "string") return s; var t = s.trim(); if (t[0] !== "{" && t[0] !== "[") return s; try { return JSON.parse(t); } catch (e) { return s; } }
+
+/* ---------- JSON tree ---------- */
+function jsonTree(v, key) {
+  var label = key != null ? h("span", { cls: "k", text: JSON.stringify(key) + ": " }) : null;
+  if (v === null || typeof v !== "object") {
+    var cls = typeof v === "string" ? "s" : "n";
+    var txt = typeof v === "string" ? JSON.stringify(v) : String(v);
+    if (typeof v === "string" && v.length > 400) {
+      var shortEl = h("span", { cls: cls, text: JSON.stringify(v.slice(0, 400)) + " … (" + v.length + " chars, click)" });
+      shortEl.style.cursor = "pointer";
+      shortEl.addEventListener("click", function () { shortEl.textContent = v; shortEl.style.cursor = ""; });
+      return h("div", { cls: "leaf" }, [label, shortEl]);
+    }
+    return h("div", { cls: "leaf" }, [label, h("span", { cls: cls, text: txt })]);
+  }
+  var isArr = Array.isArray(v), keys = isArr ? v.map(function (_, i) { return i; }) : Object.keys(v);
+  var d = h("details", null, [h("summary", null, [label, (isArr ? "[" + keys.length + "]" : "{" + keys.length + "}")])]);
+  var filled = false;
+  d.addEventListener("toggle", function () {
+    if (!d.open || filled) return;
+    filled = true;
+    keys.forEach(function (k) { d.appendChild(jsonTree(v[k], isArr ? null : k)); });
+  });
+  return d;
+}
+function jsonBox(v, open) {
+  var box = h("div", { cls: "jt" }, [jsonTree(v)]);
+  if (open) { var d = box.querySelector("details"); if (d) { d.open = true; d.dispatchEvent(new Event("toggle")); } }
+  return box;
+}
+
+/* ---------- runs ---------- */
+function loadRuns() {
+  return getJSON("/api/runs").then(function (data) {
+    S.runs = data.runs || [];
+    $("dirs").textContent = "Runs from: " + ((data.dirs || []).join(" · ") || "no runs folder found");
+    var sel = $("run"), cmp = $("cmp"), cur = sel.value || hashGet("run"), curCmp = cmp.value || hashGet("cmp");
+    sel.replaceChildren(); cmp.replaceChildren(h("option", { value: "", text: "—" }));
+    if (!S.runs.length) sel.appendChild(h("option", { value: "", text: "No runs yet" }));
+    S.runs.forEach(function (r) {
+      var label = r.run_id + " · " + r.resolved + "/" + r.total + (r.status === "running" ? " · running " + r.done + "/" + r.total : "") + (runSecs(r) != null ? " · " + dur(runSecs(r)) : "") + (r.description ? " · " + r.description.slice(0, 60) : "");
+      sel.appendChild(h("option", { value: r.run_id, text: label }));
+      cmp.appendChild(h("option", { value: r.run_id, text: label }));
+    });
+    if (cur && S.runs.some(function (r) { return r.run_id === cur; })) sel.value = cur;
+    if (curCmp) cmp.value = curCmp;
+    return loadRun(sel.value);
+  });
+}
+function loadRun(id) {
+  if (!id) { S.run = null; render(); return Promise.resolve(); }
+  return getJSON("/api/run?id=" + encodeURIComponent(id)).then(function (run) {
+    var changed = !S.run || S.run.run_id !== run.run_id;
+    S.run = run;
+    if (changed) { $("desc").value = run.description || ""; $("saved").textContent = ""; }
+    hashSet("run", id);
+    render();
+    var t = hashGet("task");
+    if (t && changed) openTask(t);
+  });
+}
+
+/* ---------- diagnosis ---------- */
+function diagnose(r) {
+  if (r.outcome === "resolved") return "solved";
+  if (r.end_reason === "crash") return "harness crash";
+  if (r.length_stops > 0 && r.outcome === "empty patch") return "output cut off";
+  if (r.max_prompt_tokens && r.max_prompt_tokens > 28000) return "context pressure";
+  if (r.outcome === "empty patch" && r.end_reason === "time limit") return "ran out of time";
+  if (r.outcome === "empty patch") return "no fix produced";
+  if (!r.file_hit) return "wrong location";
+  if (r.outcome === "patch did not apply") return "broken patch";
+  return "wrong fix (right file)";
+}
+
+var COLS = [
+  ["instance_id", "Task"], ["outcome", "Outcome"], ["end_reason", "Ended by"], ["diag", "Diagnosis"],
+  ["file_hit", "Right file", "num"], ["tool_calls", "Tools", "num"], ["n_llm_calls", "Model calls", "num"],
+  ["first_edit_call", "1st edit", "num"], ["max_prompt_tokens", "Max ctx", "num"], ["max_output_tokens", "Max out", "num"], ["tool_errors", "Tool errs", "num"],
+  ["repeated_calls", "Repeats", "num"], ["nudges", "Nudges", "num"], ["compactions", "Compact.", "num"], ["wall_seconds", "Wall s", "num"]
+];
+function renderTasks() {
+  var run = S.run;
+  var head = $("thead"); head.replaceChildren();
+  COLS.forEach(function (c) {
+    var th = h("th", { cls: c[2] || "", text: c[1] + (S.sort.key === c[0] ? (S.sort.dir > 0 ? " ↑" : " ↓") : "") });
+    th.addEventListener("click", function () { S.sort = { key: c[0], dir: S.sort.key === c[0] ? -S.sort.dir : 1 }; renderTasks(); });
+    head.appendChild(th);
+  });
+  var body = $("rows"); body.replaceChildren();
+  if (!run) { body.appendChild(h("tr", null, [h("td", { colspan: COLS.length, cls: "empty", text: "No run selected. Runs appear here once colab_run_eval.py writes them to Drive." })])); return; }
+  var rows = run.rows.map(function (r) { return Object.assign({ diag: diagnose(r) }, r); });
+  fillFilter("f-repo", rows.map(function (r) { return r.repo; }));
+  fillFilter("f-outcome", rows.map(function (r) { return r.outcome; }));
+  fillFilter("f-end", rows.map(function (r) { return r.end_reason; }));
+  fillFilter("f-hint", rows.map(function (r) { return r.diag; }));
+  var q = $("q").value.toLowerCase(), fr = $("f-repo").value, fo = $("f-outcome").value, fe = $("f-end").value, fh = $("f-hint").value;
+  rows = rows.filter(function (r) {
+    return (!q || r.instance_id.toLowerCase().indexOf(q) >= 0) && (!fr || r.repo === fr) && (!fo || r.outcome === fo) && (!fe || r.end_reason === fe) && (!fh || r.diag === fh);
+  });
+  if (S.sort.key) rows.sort(function (a, b) {
+    var x = a[S.sort.key], y = b[S.sort.key];
+    if (x == null) return 1; if (y == null) return -1;
+    return (x > y ? 1 : x < y ? -1 : 0) * S.sort.dir;
+  });
+  rows.forEach(function (r) {
+    var tr = h("tr", { cls: "click" + (S.task && S.task.summary.instance_id === r.instance_id ? " sel" : ""), onclick: function () { openTask(r.instance_id); } });
+    COLS.forEach(function (c) {
+      var v = r[c[0]], td = h("td", { cls: c[2] || "" });
+      if (c[0] === "outcome") { td.textContent = v; td.className = v === "resolved" ? "yes" : "no"; }
+      else if (c[0] === "file_hit") { td.textContent = v ? "yes" : "no"; if (!v) td.className = "num dim"; }
+      else if (c[0] === "max_output_tokens") {
+        td.textContent = fmt(v);
+        if (r.output_limit) td.title = "largest completion in any call · limit " + fmt(r.output_limit);
+        if (v && r.output_limit && v >= r.output_limit) td.className = "num no";
+      }
+      else td.textContent = fmt(v);
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  if (!rows.length) body.appendChild(h("tr", null, [h("td", { colspan: COLS.length, cls: "empty", text: "No task matches the filters." })]));
+  $("pending").textContent = run.pending && run.pending.length ? run.pending.length + " task(s) not finished yet: " + run.pending.join(", ") : "";
+}
+function fillFilter(id, values) {
+  var sel = $(id), cur = sel.value, first = sel.options[0].cloneNode(true);
+  var uniq = Array.from(new Set(values.filter(Boolean))).sort();
+  sel.replaceChildren(first);
+  uniq.forEach(function (v) { sel.appendChild(h("option", { value: v, text: v })); });
+  sel.value = uniq.indexOf(cur) >= 0 ? cur : "";
+}
+
+/* ---------- task detail ---------- */
+function openTask(iid) {
+  if (!S.run) return;
+  getJSON("/api/task?run=" + encodeURIComponent(S.run.run_id) + "&id=" + encodeURIComponent(iid)).then(function (t) {
+    if (t.error) return;
+    S.task = t; hashSet("task", iid);
+    renderTasks(); renderDetail();
+    $("detail").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
+function renderDetail() {
+  var t = S.task; if (!t) { $("detail").hidden = true; return; }
+  var a = t.analysis;
+  $("detail").hidden = false;
+  $("d-title").textContent = a.instance_id;
+  $("d-badges").replaceChildren(
+    h("span", { cls: a.resolved ? "yes" : "no", text: a.outcome }),
+    " · ended by " + a.end_reason + " · " + diagnose(a) + " · " + fmt(a.tool_calls) + " tool calls · " + fmt(a.n_llm_calls) + " model calls · " + fmt(a.wall_seconds) + " s"
+  );
+  drawSpark(a);
+  renderTimeline(); renderIO(); renderToolPairs(); renderPatch(); renderIssue();
+  var jk = $("j-key"), keep = jk.value;
+  jk.replaceChildren(h("option", { value: "", text: "All keys" }));
+  Object.keys(t).forEach(function (k) { if (k !== "messages") jk.appendChild(h("option", { value: k, text: k })); });
+  jk.value = Object.prototype.hasOwnProperty.call(t, keep) ? keep : "";
+  renderJSON();
+  $("logview").textContent = t.agent_log || "No agent log in this bundle.";
+  showSub(S.sub);
+}
+function drawSpark(a) {
+  var svg = $("spark"), w = 1200, hgt = 90, pad = 4;
+  svg.setAttribute("viewBox", "0 0 " + w + " " + hgt); svg.replaceChildren();
+  var pts = (a.prompt_tokens || []).map(function (p, i) { return [i, p || 0]; });
+  var max = Math.max(LIMIT, Math.max.apply(null, pts.map(function (p) { return p[1]; }).concat([1])));
+  function y(v) { return hgt - pad - (v / max) * (hgt - 2 * pad); }
+  function x(i) { return pad + (pts.length > 1 ? i / (pts.length - 1) : 0) * (w - 2 * pad); }
+  function el(n, at) { var e = document.createElementNS("http://www.w3.org/2000/svg", n); Object.keys(at).forEach(function (k) { e.setAttribute(k, at[k]); }); svg.appendChild(e); return e; }
+  el("line", { x1: 0, x2: w, y1: y(LIMIT), y2: y(LIMIT), stroke: "#c9d2dc", "stroke-dasharray": "5 5" });
+  el("line", { x1: 0, x2: w, y1: y(14336), y2: y(14336), stroke: "#e6ebf0" });
+  if (pts.length) {
+    el("polyline", { points: pts.map(function (p) { return x(p[0]) + "," + y(p[1]); }).join(" "), fill: "none", stroke: "#5c6b7a", "stroke-width": 1.5 });
+    pts.forEach(function (p, i) {
+      var fr = (a.finish_reasons || [])[i], bad = fr && /length|max_tokens/i.test(String(fr));
+      var c = el("circle", { cx: x(p[0]), cy: y(p[1]), r: bad ? 4 : 2.5, fill: bad ? "#c43c3c" : "#5c6b7a" });
+      var tt = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      tt.textContent = "call " + i + ": " + fmt(p[1]) + " prompt tok, " + fmt((a.completion_tokens || [])[i]) + " out, " + fmt((a.latency || [])[i]) + " s, finish " + fr;
+      c.appendChild(tt);
+    });
+  }
+  $("d-ctx").textContent = "max " + fmt(a.max_prompt_tokens) + " tok · " + a.compactions + " compactions · " + a.length_stops + " length stops · light line = 14,336 compaction threshold";
+}
+
+var TYPES = ["system_instruction", "task_prompt", "thinking", "text", "tool_call", "tool_response", "compaction", "continuation_nudge", "usage", "final", "error"];
+function entries() { var tr = S.task.trace || {}; return Array.isArray(tr) ? tr : (tr.entries || []); }
+function isErr(e) {
+  if (e.type === "error") return true;
+  if (e.type === "tool_response") { var p = tryParse(e.result); return p && typeof p === "object" && (p.status === "error" || (p.result && typeof p.result === "string" && /"status":\s*"error"/.test(p.result))); }
+  return false;
+}
+function preview(e) {
+  if (e.type === "tool_call") return e.tool + "(" + JSON.stringify(e.args || {}).slice(0, 220) + ")";
+  if (e.type === "tool_response") return (isErr(e) ? "ERROR " : "") + String(e.result || "").slice(0, 220);
+  if (e.type === "usage") return JSON.stringify(e.usage || {});
+  return String(e.content || "").slice(0, 240);
+}
+function renderTimeline() {
+  var ev = entries(), chips = $("types"), present = {};
+  ev.forEach(function (e) { present[e.type] = (present[e.type] || 0) + 1; });
+  chips.replaceChildren();
+  Object.keys(present).sort(function (a, b) { return TYPES.indexOf(a) - TYPES.indexOf(b); }).forEach(function (t) {
+    if (S.types[t] === undefined) S.types[t] = t !== "usage";
+    var c = h("span", { cls: "chip" + (S.types[t] ? " on" : ""), text: t.replace(/_/g, " ") + " " + present[t] });
+    c.addEventListener("click", function () { S.types[t] = !S.types[t]; renderTimeline(); });
+    chips.appendChild(c);
+  });
+  var toolSel = $("t-tool"), cur = toolSel.value;
+  var tools = Array.from(new Set(ev.filter(function (e) { return e.tool; }).map(function (e) { return e.tool; }))).sort();
+  toolSel.replaceChildren(h("option", { value: "", text: "All tools" }));
+  tools.forEach(function (t) { toolSel.appendChild(h("option", { value: t, text: t })); });
+  toolSel.value = tools.indexOf(cur) >= 0 ? cur : "";
+  var q = $("t-q").value.toLowerCase(), onlyErr = $("t-err").checked, tool = toolSel.value;
+  var box = $("events"); box.replaceChildren();
+  var n = 0;
+  ev.forEach(function (e, i) {
+    if (!S.types[e.type]) return;
+    if (tool && e.tool !== tool) return;
+    var err = isErr(e);
+    if (onlyErr && !err) return;
+    if (q && JSON.stringify(e).toLowerCase().indexOf(q) < 0) return;
+    n++;
+    var d = h("details", { cls: "ev" + (err ? " err" : "") });
+    if (S.openAll) d.open = true;
+    d.appendChild(h("summary", null, [h("span", { cls: "t", text: (e.elapsed_s != null ? e.elapsed_s.toFixed(1) + "s" : "#" + i) }), h("span", { cls: "tag", text: e.type.replace(/_/g, " ") }), h("span", { cls: "prev", text: preview(e) })]));
+    var body = h("div", { cls: "body" });
+    var filled = false;
+    function fill() {
+      if (filled) return; filled = true;
+      if (e.type === "tool_call") { body.appendChild(h("h3", { text: "Arguments (raw)" })); body.appendChild(h("pre", { text: str(e.args) })); }
+      else if (e.type === "tool_response") { body.appendChild(h("h3", { text: "Result as returned to the model" })); var p = tryParse(e.result); body.appendChild(h("pre", { text: typeof p === "string" ? p : JSON.stringify(p, null, 2) })); }
+      else if (e.content) body.appendChild(h("pre", { text: e.content }));
+      if (e.usage) { body.appendChild(h("h3", { text: "Usage" })); body.appendChild(h("pre", { text: str(e.usage) })); }
+      if (e.metadata) { body.appendChild(h("h3", { text: "Metadata" })); body.appendChild(h("pre", { text: str(e.metadata) })); }
+      body.appendChild(h("h3", { text: "Entry JSON" })); body.appendChild(jsonBox(e));
+    }
+    if (d.open) fill();
+    d.addEventListener("toggle", fill);
+    d.appendChild(body);
+    box.appendChild(d);
+  });
+  if (!n) box.appendChild(h("p", { cls: "empty", text: "No events match." }));
+}
+
+function msgContent(m) {
+  var parts = [];
+  if (typeof m.content === "string") parts.push(m.content);
+  else if (Array.isArray(m.content)) m.content.forEach(function (c) { parts.push(c && c.text != null ? c.text : JSON.stringify(c)); });
+  if (m.reasoning_content) parts.push("[reasoning]\n" + m.reasoning_content);
+  if (m.tool_calls) parts.push("[tool_calls]\n" + JSON.stringify(m.tool_calls, null, 2));
+  if (m.tool_call_id) parts.unshift("[tool_call_id " + m.tool_call_id + "]");
+  return parts.join("\n\n");
+}
+function renderMessages(list, offset) {
+  return list.map(function (m, i) {
+    return h("div", { cls: "msg" }, [h("div", { cls: "role", text: "#" + (offset + i) + " " + (m.role || "?") + (m.name ? " · " + m.name : "") }), h("pre", { text: msgContent(m) || "(empty)" })]);
+  });
+}
+function renderIO() {
+  var calls = S.task.llm_calls || [], msgs = S.task.messages || [], full = $("io-full").checked, raw = $("io-raw").checked;
+  var box = $("calls"); box.replaceChildren();
+  if (!calls.length) { box.appendChild(h("p", { cls: "empty", text: "No raw model calls captured for this task." })); return; }
+  var a = S.task.analysis;
+  calls.forEach(function (c, i) {
+    var resp = c.response || {}, ch = (resp.choices || [{}])[0] || {}, out = ch.message || {};
+    var line = "#" + i + " · prompt " + fmt(a.prompt_tokens[i]) + " tok · out " + fmt(a.completion_tokens[i]) + " tok · " + fmt(c.latency_s) + " s · finish " + (ch.finish_reason || "—") + " · " + c.n_messages + " msgs (+" + (c.append || []).length + " new, kept " + c.keep + ")";
+    var d = h("details", { cls: "ev" + (c.error ? " err" : "") }, [h("summary", null, [h("span", { cls: "tag", text: "model call" }), h("span", { cls: "prev", text: line })])]);
+    var body = h("div", { cls: "body" }), filled = false;
+    d.addEventListener("toggle", function () {
+      if (filled) return; filled = true;
+      if (c.error) body.appendChild(h("pre", { text: c.error }));
+      if (raw) {
+        body.appendChild(h("h3", { text: "Request messages (" + (full ? "full" : "new only") + ")" }));
+        body.appendChild(jsonBox(full ? msgs[i] : c.append, true));
+        if (c.tools) { body.appendChild(h("h3", { text: "Tool schemas sent" })); body.appendChild(jsonBox(c.tools)); }
+        body.appendChild(h("h3", { text: "Params" })); body.appendChild(jsonBox(c.params, true));
+        body.appendChild(h("h3", { text: "Raw response" })); body.appendChild(jsonBox(resp, true));
+        return;
+      }
+      var cols = h("div", { cls: "cols" });
+      var left = h("div"), right = h("div");
+      left.appendChild(h("h3", { text: full ? "Input: all " + (msgs[i] || []).length + " messages" : "Input: new messages since the previous call" }));
+      var list = full ? (msgs[i] || []) : (c.append || []);
+      renderMessages(list, full ? 0 : c.keep).forEach(function (n) { left.appendChild(n); });
+      if (c.tools) { var td = h("details", null, [h("summary", { cls: "hint", text: "Tool schemas sent (" + (c.tools.length || 0) + ")" })]); td.appendChild(h("pre", { text: str(c.tools) })); left.appendChild(td); }
+      var pd = h("details", null, [h("summary", { cls: "hint", text: "Sampling params" })]); pd.appendChild(h("pre", { text: str(c.params) })); left.appendChild(pd);
+      right.appendChild(h("h3", { text: "Output" }));
+      renderMessages([out], 0).forEach(function (n) { right.appendChild(n); });
+      if (resp.usage) { right.appendChild(h("h3", { text: "Usage" })); right.appendChild(h("pre", { text: str(resp.usage) })); }
+      cols.appendChild(left); cols.appendChild(right); body.appendChild(cols);
+    });
+    d.appendChild(body); box.appendChild(d);
+  });
+}
+function renderToolPairs() {
+  var ev = entries(), pairs = [], open = [];
+  ev.forEach(function (e) {
+    if (e.type === "tool_call") { var p = { call: e, resp: null }; pairs.push(p); open.push(p); }
+    else if (e.type === "tool_response") {
+      var idx = open.findIndex(function (p) { return p.call.tool === e.tool; });
+      if (idx >= 0) { open[idx].resp = e; open.splice(idx, 1); } else pairs.push({ call: null, resp: e });
+    }
+  });
+  var box = $("toolpairs"); box.replaceChildren();
+  var st = S.task.analysis.tools || {};
+  var tbl = h("table", null, [h("thead", null, [h("tr", null, ["Tool", "Calls", "Errors", "Truncated", "Avg result chars", "Error types"].map(function (t, i) { return h("th", { cls: i && i < 5 ? "num" : "", text: t }); }))])]);
+  var tb = h("tbody");
+  Object.keys(st).sort().forEach(function (k) {
+    var s = st[k];
+    tb.appendChild(h("tr", null, [h("td", { text: k }), h("td", { cls: "num", text: s.calls }), h("td", { cls: "num" + (s.errors ? " no" : ""), text: s.errors }), h("td", { cls: "num", text: s.truncated }), h("td", { cls: "num", text: s.calls ? Math.round(s.chars / s.calls).toLocaleString() : "—" }), h("td", { cls: "hint", text: Object.keys(s.error_types).map(function (e) { return e + " ×" + s.error_types[e]; }).join(", ") })]));
+  });
+  tbl.appendChild(tb); box.appendChild(h("div", { cls: "panel", style: "margin-bottom:10px" }, [tbl]));
+  pairs.forEach(function (p, i) {
+    var name = (p.call || p.resp).tool, err = p.resp && isErr(p.resp);
+    var dt = p.call && p.resp && p.resp.elapsed_s != null && p.call.elapsed_s != null ? (p.resp.elapsed_s - p.call.elapsed_s).toFixed(1) + " s" : "";
+    var size = p.resp ? String(p.resp.result || "").length.toLocaleString() + " chars" : "no response";
+    var d = h("details", { cls: "ev" + (err ? " err" : "") }, [h("summary", null, [h("span", { cls: "t", text: "#" + (i + 1) }), h("span", { cls: "tag", text: name }), h("span", { cls: "prev", text: (err ? "ERROR · " : "") + size + (dt ? " · " + dt : "") + " · " + JSON.stringify(p.call ? p.call.args : {}).slice(0, 160) })])]);
+    var body = h("div", { cls: "body cols" }), filled = false;
+    d.addEventListener("toggle", function () {
+      if (filled) return; filled = true;
+      var l = h("div", null, [h("h3", { text: "Input (arguments)" }), h("pre", { text: p.call ? str(p.call.args) : "—" })]);
+      var pr = p.resp ? tryParse(p.resp.result) : "—";
+      var r = h("div", null, [h("h3", { text: "Output (as the model saw it)" }), h("pre", { text: typeof pr === "string" ? pr : JSON.stringify(pr, null, 2) })]);
+      body.appendChild(l); body.appendChild(r);
+    });
+    d.appendChild(body); box.appendChild(d);
+  });
+}
+function diffPre(text) {
+  var pre = h("pre", { cls: "diff" });
+  (text || "").split("\n").forEach(function (line) {
+    var cls = line.indexOf("@@") === 0 ? "hunk" : (line[0] === "+" && line.indexOf("+++") !== 0 ? "add" : (line[0] === "-" && line.indexOf("---") !== 0 ? "del" : ""));
+    pre.appendChild(h("span", { cls: cls, text: line + "\n" }));
+  });
+  return pre;
+}
+function renderPatch() {
+  var t = S.task, a = t.analysis, r = t.result || {}, box = $("sub-patch"); box.replaceChildren();
+  box.appendChild(h("p", { cls: "hint", text: "Agent files: " + (a.agent_files.join(", ") || "none") + " · Gold files: " + (a.gold_files.join(", ") || "—") + " · right file touched: " + (a.file_hit ? "yes" : "no") + " · test exit code " + fmt(r.test_exit_code) }));
+  box.appendChild(h("div", { cls: "cols" }, [
+    h("div", null, [h("h3", { text: "Agent patch" }), diffPre(r.agent_patch || "(empty)")]),
+    h("div", null, [h("h3", { text: "Gold patch (reference fix, never shown to the agent)" }), diffPre((t.task || {}).gold_patch)])
+  ]));
+  if (r.error) { box.appendChild(h("h3", { text: "Error" })); box.appendChild(h("pre", { text: r.error })); }
+  box.appendChild(h("h3", { text: "Hidden test output (tail)" })); box.appendChild(h("pre", { text: r.test_output || "(none)" }));
+  var tp = h("details", null, [h("summary", { cls: "hint", text: "Hidden test patch" })]); tp.appendChild(diffPre((t.task || {}).test_patch)); box.appendChild(tp);
+}
+function renderIssue() {
+  var box = $("sub-issue"); box.replaceChildren(h("pre", { text: (S.task.task || {}).problem_statement || "" }));
+}
+/* Raw JSON: pick a top-level key and/or a dotted path, view as a tree or as formatted text. */
+function jsonSelection() {
+  var v = S.task, key = $("j-key").value, path = $("j-path").value.trim(), where = key || "task";
+  // "messages" is the per-call full context rebuilt for Model I/O; "trajectory" holds each message once.
+  if (key) v = v[key];
+  else { v = Object.assign({}, v); delete v.messages; }
+  if (path) {
+    var parts = path.split(".").filter(Boolean);
+    for (var i = 0; i < parts.length; i++) {
+      if (v == null || typeof v !== "object" || !(parts[i] in v)) return { missing: where + "." + parts.slice(0, i + 1).join(".") };
+      v = v[parts[i]]; where += "." + parts[i];
+    }
+  }
+  return { value: v, where: where };
+}
+function renderJSON() {
+  var jv = $("jsonview"), sel = jsonSelection();
+  if (sel.missing) { jv.replaceChildren(h("p", { cls: "empty", text: "No such path: " + sel.missing })); $("j-info").textContent = ""; return; }
+  var text = JSON.stringify(sel.value, null, 2);
+  if (text === undefined) text = String(sel.value);
+  $("j-info").textContent = sel.where + " · " + (text.length > 1e6 ? (text.length / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(text.length / 1024)) + " KB");
+  if (S.jmode === "text") jv.replaceChildren(h("pre", { text: text, style: "max-height:75vh" }));
+  else jv.replaceChildren(jsonBox(sel.value, true));
+}
+function showSub(name) {
+  S.sub = name;
+  Array.prototype.forEach.call(document.querySelectorAll("#subtabs .tab"), function (t) { t.classList.toggle("on", t.dataset.sub === name); });
+  ["timeline", "io", "tools", "patch", "issue", "json", "log"].forEach(function (n) { $("sub-" + n).hidden = n !== name; });
+}
+
+/* ---------- diagnostics ---------- */
+function kpi(label, value, sub) { return h("div", { cls: "kpi" }, [h("b", { text: value }), h("span", { text: label + (sub ? " · " + sub : "") })]); }
+function countTable(title, obj, total) {
+  var tb = h("tbody");
+  Object.keys(obj).sort(function (a, b) { return obj[b] - obj[a]; }).forEach(function (k) {
+    tb.appendChild(h("tr", null, [h("td", { text: k }), h("td", { cls: "num", text: obj[k] }), h("td", { style: "width:40%" }, [h("div", { cls: "bar" }, [h("i", { style: "width:" + (100 * obj[k] / Math.max(total, 1)) + "%" })])])]));
+  });
+  return h("div", { cls: "panel" }, [h("h3", { text: title, style: "margin-top:0" }), h("table", null, [tb])]);
+}
+function renderDiag() {
+  var box = $("tab-diag"); box.replaceChildren();
+  var run = S.run; if (!run) { box.appendChild(h("p", { cls: "empty", text: "No run selected." })); return; }
+  var s = run.summary, n = s.tasks || 0;
+  function pct(x) { return n ? Math.round(100 * x / n) + "%" : "—"; }
+  box.appendChild(h("div", { cls: "kpis" }, [
+    kpi("run time", dur(runSecs(S.run)), S.run.finished_at ? "finished" : "running"), kpi("resolved", s.resolved + " / " + n, pct(s.resolved)), kpi("submitted", s.submitted, pct(s.submitted)),
+    kpi("empty patch", s.empty_patch, pct(s.empty_patch)), kpi("right file touched", s.file_hit, pct(s.file_hit)),
+    kpi("mean tool calls", fmt(s.mean_tool_calls)), kpi("mean model calls", fmt(s.mean_llm_calls)),
+    kpi("mean wall s", fmt(s.mean_wall_seconds)), kpi("mean max context", fmt(s.mean_max_prompt_tokens), "tokens"),
+    kpi("mean 1st edit call", fmt(s.mean_first_edit_call)), kpi("repeated calls", s.repeated_calls),
+    kpi("nudges", s.nudges), kpi("length stops", s.length_stops), kpi("compactions", s.compactions), kpi("tool errors", s.tool_errors)
+  ]));
+  var diag = {};
+  run.rows.forEach(function (r) { var d = diagnose(r); diag[d] = (diag[d] || 0) + 1; });
+  box.appendChild(h("h2", { text: "Where tasks fail" }));
+  box.appendChild(h("p", { cls: "hint", text: "Diagnosis is a first guess from the numbers: wrong location = patch never touched a gold file; wrong fix = right file, tests still fail; ran out of time / output cut off / context pressure = budget or harness limits." }));
+  box.appendChild(h("div", { cls: "cols" }, [countTable("Diagnosis", diag, n), countTable("Ended by", s.end_reasons, n)]));
+  box.appendChild(h("h2", { text: "Tool quality" }));
+  var tb = h("tbody");
+  Object.keys(s.tools).sort(function (a, b) { return s.tools[b].calls - s.tools[a].calls; }).forEach(function (k) {
+    var t = s.tools[k];
+    tb.appendChild(h("tr", null, [h("td", { text: k }), h("td", { cls: "num", text: t.calls }), h("td", { cls: "num" + (t.errors ? " no" : ""), text: t.errors + (t.calls ? " (" + Math.round(100 * t.errors / t.calls) + "%)" : "") }), h("td", { cls: "num", text: t.truncated }), h("td", { cls: "num", text: t.calls ? Math.round(t.chars / t.calls).toLocaleString() : "—" }), h("td", { cls: "hint", text: Object.keys(t.error_types).map(function (e) { return e + " ×" + t.error_types[e]; }).join(", ") })]));
+  });
+  box.appendChild(h("div", { cls: "panel" }, [h("table", null, [h("thead", null, [h("tr", null, ["Tool", "Calls", "Errors", "Truncated", "Avg result chars", "Error types"].map(function (t, i) { return h("th", { cls: i && i < 5 ? "num" : "", text: t }); }))]), tb])]));
+  box.appendChild(h("h2", { text: "Outcomes" }));
+  box.appendChild(countTable("Outcome", s.outcomes, n));
+}
+
+/* ---------- config ---------- */
+function renderConfig() {
+  var box = $("tab-config"); box.replaceChildren();
+  var run = S.run; if (!run) return;
+  box.appendChild(h("div", { cls: "panel" }, [
+    h("h3", { text: "Budget (eval_config.yaml as the runner read it)", style: "margin-top:0" }), h("pre", { text: str(run.budget) }),
+    h("h3", { text: "Compaction" }), h("pre", { text: str(run.compaction) }),
+    h("h3", { text: "Environment" }), h("pre", { text: str(run.env) })
+  ]));
+  Object.keys(run.config).sort().forEach(function (f) {
+    var d = h("details", { cls: "ev", open: "" }, [h("summary", null, [h("span", { cls: "tag", text: "file" }), h("span", { cls: "prev", text: f })])]);
+    d.appendChild(h("div", { cls: "body" }, [h("pre", { text: run.config[f] })]));
+    box.appendChild(d);
+  });
+}
+
+/* ---------- compare ---------- */
+function renderCompare() {
+  var box = $("tab-compare"); box.replaceChildren();
+  var b = $("cmp").value;
+  if (!S.run || !b) { box.appendChild(h("p", { cls: "empty", text: "Pick a second run in “Compare with”." })); return; }
+  getJSON("/api/compare?a=" + encodeURIComponent(S.run.run_id) + "&b=" + encodeURIComponent(b)).then(function (c) {
+    box.replaceChildren();
+    if (c.error) { box.appendChild(h("p", { cls: "empty", text: c.error })); return; }
+    var keys = [["resolved", "Resolved"], ["submitted", "Submitted"], ["empty_patch", "Empty patch"], ["file_hit", "Right file touched"], ["mean_tool_calls", "Mean tool calls"], ["mean_wall_seconds", "Mean wall s"], ["mean_max_prompt_tokens", "Mean max context"], ["mean_first_edit_call", "Mean 1st edit call"], ["repeated_calls", "Repeated calls"], ["nudges", "Nudges"], ["length_stops", "Length stops"], ["tool_errors", "Tool errors"]];
+    var tb = h("tbody");
+    keys.forEach(function (k) {
+      var x = c.a.summary[k[0]], y = c.b.summary[k[0]], d = (typeof x === "number" && typeof y === "number") ? Math.round((y - x) * 10) / 10 : "";
+      tb.appendChild(h("tr", null, [h("td", { text: k[1] }), h("td", { cls: "num", text: fmt(x) }), h("td", { cls: "num", text: fmt(y) }), h("td", { cls: "num dim", text: d === "" ? "" : (d > 0 ? "+" : "") + d })]));
+    });
+    box.appendChild(h("div", { cls: "cols" }, [
+      h("div", { cls: "panel" }, [h("table", null, [h("thead", null, [h("tr", null, [h("th", { text: "Metric" }), h("th", { cls: "num", text: "A · " + c.a.run_id }), h("th", { cls: "num", text: "B · " + c.b.run_id }), h("th", { cls: "num", text: "B − A" })])]), tb])]),
+      h("div", { cls: "panel" }, [h("h3", { text: "A", style: "margin-top:0" }), h("p", { cls: "hint", text: c.a.description || "(no description)" }), h("h3", { text: "B" }), h("p", { cls: "hint", text: c.b.description || "(no description)" }), h("h3", { text: "Budgets" }), h("pre", { text: "A " + JSON.stringify(c.a.budget) + "\nB " + JSON.stringify(c.b.budget) })])
+    ]));
+    box.appendChild(h("h2", { text: "Per task" }));
+    var tt = h("tbody");
+    c.tasks.forEach(function (t) {
+      var ao = t.a ? t.a.outcome : "—", bo = t.b ? t.b.outcome : "—", changed = ao !== bo;
+      tt.appendChild(h("tr", null, [h("td", { text: t.instance_id + (changed ? "  •" : "") }), h("td", { cls: ao === "resolved" ? "yes" : "", text: ao }), h("td", { cls: "hint", text: t.a ? t.a.end_reason + " · " + fmt(t.a.tool_calls) + " calls" : "" }), h("td", { cls: bo === "resolved" ? "yes" : "", text: bo }), h("td", { cls: "hint", text: t.b ? t.b.end_reason + " · " + fmt(t.b.tool_calls) + " calls" : "" })]));
+    });
+    box.appendChild(h("div", { cls: "panel" }, [h("table", null, [h("thead", null, [h("tr", null, ["Task (• = outcome changed)", "A outcome", "A detail", "B outcome", "B detail"].map(function (x) { return h("th", { text: x }); }))]), tt])]));
+    box.appendChild(h("h2", { text: "Config diff (A → B)" }));
+    var files = Object.keys(c.config_diff);
+    if (!files.length) box.appendChild(h("p", { cls: "empty", text: "Configs are identical." }));
+    files.forEach(function (f) { box.appendChild(h("h3", { text: f })); box.appendChild(diffPre(c.config_diff[f].join("\n"))); });
+  });
+}
+
+/* ---------- plumbing ---------- */
+function render() {
+  var r = S.run;
+  $("meta").textContent = r ? [r.status, localTime(r.created_at) + (r.finished_at ? " → " + localTime(r.finished_at) : ""), (r.summary.resolved + "/" + r.task_ids.length + " resolved"), r.env && r.env.gpu ? r.env.gpu.split("(")[0] : "", r.label].filter(Boolean).join(" · ") : "";
+  renderTasks();
+  if (S.tab === "diag") renderDiag();
+  if (S.tab === "config") renderConfig();
+  if (S.tab === "compare") renderCompare();
+}
+function showTab(name) {
+  S.tab = name; hashSet("tab", name);
+  Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"), function (t) { t.classList.toggle("on", t.dataset.tab === name); });
+  ["tasks", "diag", "config", "compare"].forEach(function (n) { $("tab-" + n).hidden = n !== name; });
+  render();
+}
+function hashGet(k) { var m = new URLSearchParams(location.hash.slice(1)); return m.get(k) || ""; }
+function hashSet(k, v) { var m = new URLSearchParams(location.hash.slice(1)); if (v) m.set(k, v); else m.delete(k); history.replaceState(null, "", "#" + m.toString()); }
+
+$("run").addEventListener("change", function () { S.task = null; hashSet("task", ""); $("detail").hidden = true; loadRun(this.value); });
+$("cmp").addEventListener("change", function () { hashSet("cmp", this.value); if (S.tab === "compare") renderCompare(); });
+$("refresh").addEventListener("click", function () {
+  var btn = this; btn.disabled = true; btn.textContent = "Syncing from Colab…";
+  getJSON("/api/sync").catch(function () { return {}; }).then(function (s) {
+    btn.textContent = s && s.error ? "Refresh (sync failed)" : "Refresh"; btn.title = (s && s.error) || "";
+    return loadRuns();
+  }).then(function () { if (S.task) openTask(S.task.summary.instance_id); }).finally(function () { btn.disabled = false; });
+});
+$("save").addEventListener("click", function () {
+  if (!S.run) return;
+  fetch("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run_id: S.run.run_id, description: $("desc").value }) })
+    .then(function (r) { return r.json(); }).then(function (d) { $("saved").textContent = d.error ? d.error : "Saved"; loadRuns(); });
+});
+["q", "f-repo", "f-outcome", "f-end", "f-hint"].forEach(function (id) { $(id).addEventListener("input", renderTasks); });
+["t-tool", "t-q", "t-err"].forEach(function (id) { $(id).addEventListener("input", renderTimeline); });
+["io-full", "io-raw"].forEach(function (id) { $(id).addEventListener("change", renderIO); });
+["j-key", "j-path"].forEach(function (id) { $(id).addEventListener("input", function () { if (S.task) renderJSON(); }); });
+Array.prototype.forEach.call(document.querySelectorAll("#j-mode .chip"), function (c) {
+  c.addEventListener("click", function () {
+    S.jmode = c.dataset.mode;
+    Array.prototype.forEach.call(document.querySelectorAll("#j-mode .chip"), function (x) { x.classList.toggle("on", x === c); });
+    if (S.task) renderJSON();
+  });
+});
+$("j-copy").addEventListener("click", function () {
+  var sel = S.task && jsonSelection(); if (!sel || sel.missing) return;
+  navigator.clipboard.writeText(JSON.stringify(sel.value, null, 2)).then(function () { $("j-copy").textContent = "Copied"; setTimeout(function () { $("j-copy").textContent = "Copy"; }, 1200); });
+});
+$("t-expand").addEventListener("click", function () { S.openAll = !S.openAll; this.textContent = S.openAll ? "Collapse all" : "Expand all"; renderTimeline(); });
+Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"), function (t) { t.addEventListener("click", function () { showTab(t.dataset.tab); }); });
+Array.prototype.forEach.call(document.querySelectorAll("#subtabs .tab"), function (t) { t.addEventListener("click", function () { showSub(t.dataset.sub); }); });
+
+showTab(hashGet("tab") || "tasks");
+loadRuns();
+setInterval(function () { if (S.run && S.run.status === "running") loadRun(S.run.run_id); }, 20000);
+</script>
+</body>
+</html>

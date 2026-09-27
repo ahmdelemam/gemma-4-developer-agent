@@ -44,6 +44,18 @@ def colab_bin(root: Path | None = None) -> str:
     raise FileNotFoundError("colab CLI not found")
 
 
+def colab_auth(root: Path | None = None) -> str:
+    """COLAB_AUTH wins; else adc when gcloud ADC exists (Mac setup), else the CLI's oauth2 login."""
+    del root
+    forced = os.environ.get("COLAB_AUTH", "").strip()
+    if forced:
+        return forced
+    adc = [Path.home() / ".config" / "gcloud" / "application_default_credentials.json"]
+    if os.environ.get("APPDATA"):
+        adc.append(Path(os.environ["APPDATA"]) / "gcloud" / "application_default_credentials.json")
+    return "adc" if any(p.is_file() for p in adc) else "oauth2"
+
+
 def format_line(progress: dict) -> str:
     phase = str(progress.get("phase") or "unknown")
     if phase == "task":
@@ -143,7 +155,7 @@ def archive_if_done(progress: dict, scores: Path) -> Path | None:
 def _run_colab(args: list[str], root: Path | None = None, timeout: float = 25) -> tuple[int, str]:
     try:
         proc = subprocess.run(
-            [colab_bin(root), "--auth=adc", *args],
+            [colab_bin(root), f"--auth={colab_auth(root)}", *args],
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -271,7 +283,7 @@ def fetch_log(session: str, scores: Path, root: Path | None = None, lines: int =
     local = local_log_path(scores)
     local.parent.mkdir(parents=True, exist_ok=True)
     tmp = local.with_suffix(".part")
-    cmd = [colab_bin(root), "--auth=adc", "download", "-s", session, REMOTE_LOG, str(tmp)]
+    cmd = [colab_bin(root), f"--auth={colab_auth(root)}", "download", "-s", session, REMOTE_LOG, str(tmp)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
     except subprocess.TimeoutExpired:
@@ -303,7 +315,7 @@ def download_progress(scores: Path, session: str, root: Path | None = None) -> t
     latest.mkdir(parents=True, exist_ok=True)
     tmp = latest / f".progress.{os.getpid()}.part"
     remote = os.environ.get("COLAB_REMOTE_PROGRESS", REMOTE_PROGRESS)
-    cmd = [colab_bin(root), "--auth=adc", "download", "-s", session, remote, str(tmp)]
+    cmd = [colab_bin(root), f"--auth={colab_auth(root)}", "download", "-s", session, remote, str(tmp)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
     except subprocess.TimeoutExpired:
@@ -323,6 +335,15 @@ def download_progress(scores: Path, session: str, root: Path | None = None) -> t
         return None, "progress.json must be an object"
     tmp.replace(latest / "progress.json")
     return data, ""
+
+
+def _run_times(run_id: str) -> dict:
+    """Start/end of the run's task loop, from its synced manifest (empty until the first sync)."""
+    from eval import run_store
+
+    d = run_store._run_dir(run_id)
+    m = run_store._read(d / "manifest.json") if d else None
+    return run_store.run_times(m) if m else {}
 
 
 def snapshot(root: Path | None = None, scores: Path | None = None, session: str | None = None) -> dict:
@@ -353,6 +374,13 @@ def snapshot(root: Path | None = None, scores: Path | None = None, session: str 
                 env = {"session": session, "error": str(exc)[:500], "sessions": []}
         if progress and progress.get("phase") in ("done", "error"):
             archive_if_done(progress, scores)
+            from eval.colab_pull import pull_in_background  # lazy: colab_pull imports this module
+
+            pull_in_background(session, progress, root)
+        elif progress and progress.get("phase") == "task":
+            from eval.colab_pull import sync_in_background
+
+            sync_in_background(session, progress, root)
     saved_progress = False
     if progress is None:
         progress = _read_json(scores / "latest" / "progress.json")
@@ -383,5 +411,6 @@ def snapshot(root: Path | None = None, scores: Path | None = None, session: str 
         "log_error": log_error,
         "env": env,
         "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "run_times": _run_times((progress or {}).get("run_id") or ""),
         "runs": list_runs(scores),
     }
