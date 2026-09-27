@@ -34,16 +34,20 @@ bash scripts/pack_submission.sh
 
 ## Watch a Colab eval
 
-The 31B model stays on the Colab VM. This Mac only downloads `/content/results/progress.json`. The ~900MB task slice is uploaded once; `python scripts/colab_start_full.py` rsyncs later agent changes only.
+The 31B model stays on the Colab VM. This machine only mirrors `/content/results/progress.json` and `/content/results/bootstrap.log`. The task slice is uploaded once; `python scripts/colab_start_full.py` rsyncs later agent changes only.
+
+Start the local score page (it does not allocate a GPU):
 
 ```bash
 python scripts/colab_ui.py
 ```
 
-Open `http://127.0.0.1:8765` for the live line, the task table, and past runs under `experiments/scores/`. The same line in a terminal:
+Open http://127.0.0.1:8765. The page shows the score, a chart of past runs, the current phase, the task table, and the live log. Copies are kept in `experiments/scores/latest/progress.json` and `experiments/scores/latest/bootstrap.log`. If the Colab disk disappears, the page keeps those files instead of replacing the view with a download error.
+
+The same progress line in a terminal:
 
 ```bash
 python scripts/colab_follow.py
 ```
 
-`colab --auth=adc status -s gemma-eval` shows whether the session is IDLE or BUSY. `colab --auth=adc log -s gemma-eval -n 30` shows recent kernel events when the progress file is missing. vLLM port 8000 is inside the VM and is not how you watch the run. Details: [docs/colab_inference.md](docs/colab_inference.md).
+Details: [docs/colab_inference.md](docs/colab_inference.md).
