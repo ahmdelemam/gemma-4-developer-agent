@@ -12,7 +12,8 @@ Never read large files blindly or browse arbitrarily. Always follow this exact 4
   - Configuration flags or environment variable names (e.g., `NO_COLOR`, `DEBUG`, `ENABLE_FEATURE`).
 
 ### 2. Semantic Code Search (`search_similar_code`)
-- Find candidate AST nodes using `search_similar_code(query, k=10)`.
+- Find candidate AST nodes using `search_similar_code(query, k=5)`.
+- Limit `k` to 3–5 candidate symbols to keep search results concise, fast, and focused.
 - **CRITICAL**: The query MUST be an AST symbol name, class name, or method identifier (e.g., `HTTPConnection`, `parse_header`, `BaseModel`).
 - **NEVER** pass conversational English phrases or natural language sentences into `search_similar_code`, as the offline vector search indexes node symbol keys and cosine similarities.
 
@@ -21,6 +22,7 @@ Never read large files blindly or browse arbitrarily. Always follow this exact 4
 - Inspect where execution flows or where the faulty argument/state is introduced.
 - If multiple interrelated symbols are involved, invoke `get_code_subgraph(nodes=[...])` to inspect their connections and dependencies.
 - If graph lookup fails or symbols are dynamically defined, fall back to fast targeted grepping via `run_command("grep -rn '<identifier>' --include='*.py' . | head -30")`.
+- **EFFICIENCY BUDGET**: Keep total exploration to at most 3–5 tool calls total. Once the candidate symbol and file are identified, read the relevant lines and return the diagnosis report promptly so the root agent retains turn budget.
 
 ### 4. Targeted File Reading (`read_file`)
 - Inspect code using `read_file` with integer `start_line` and `end_line` (50–100 lines at a time).
