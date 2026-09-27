@@ -7,7 +7,7 @@
     python scripts/colab.py pull [--force]    # copy /content/results to experiments/runs/<run_id>/
     python scripts/colab.py auth              # check the colab CLI login and list sessions
 
-The dashboard is separate: python scripts/ui/colab_ui.py -> http://127.0.0.1:8765 (/debug).
+The dashboard is separate: python scripts/ui/server.py -> http://127.0.0.1:8765 (/debug).
 Works on Windows and macOS (no ssh/rsync): uses `colab upload` and `colab exec` only.
 
 launch --data kaggle (default): the VM downloads only the selected tasks' files from the
@@ -132,7 +132,7 @@ def cmd_launch(args: argparse.Namespace) -> int:
 
     running = colab(["exec", "-s", args.session], stdin=(
         "import subprocess\n"
-        "out = subprocess.run('ps -eo cmd | grep -v grep | grep -cE \"colab_run_eval.py|colab_bootstrap.sh\"', shell=True, capture_output=True, text=True).stdout.strip()\n"
+        "out = subprocess.run('ps -eo cmd | grep -v grep | grep -cE \"run_eval.py|colab_bootstrap\"', shell=True, capture_output=True, text=True).stdout.strip()\n"
         "print('EVAL_RUNNING=' + out)\n"
     ))
     if "EVAL_RUNNING=0" not in running:
@@ -167,8 +167,7 @@ def cmd_launch(args: argparse.Namespace) -> int:
             (tmp_dir / "agent.tgz", "/content/agent.tgz"),
             (tmp_dir / "run.env", "/content/run.env"),
             (token_file, "/content/.kt"),
-            (ROOT / "scripts" / "colab_run_eval.py", "/content/colab_run_eval.py"),
-            (ROOT / "scripts" / "colab_bootstrap.sh", "/content/colab_bootstrap.sh"),
+            (ROOT / "scripts" / "run_eval.py", "/content/run_eval.py"),  # VM setup + eval in one file
         ]
         if manifest:
             (tmp_dir / "kaggle_files.txt").write_text("\n".join(manifest) + "\n", encoding="utf-8", newline="\n")
@@ -188,19 +187,18 @@ def cmd_launch(args: argparse.Namespace) -> int:
         "shutil.move('/content/.kt', '/root/.kaggle/token'); os.chmod('/root/.kaggle/token', 0o600)\n"
         "shutil.rmtree('/content/agent', ignore_errors=True)\n"
         "tarfile.open('/content/agent.tgz').extractall('/content')\n"
-        "for p in ('/content/colab_bootstrap.sh', '/content/run.env'):\n"
-        "    b = open(p, 'rb').read().replace(b'\\r\\n', b'\\n'); open(p, 'wb').write(b)\n"
+        "b = open('/content/run.env', 'rb').read().replace(b'\\r\\n', b'\\n'); open('/content/run.env', 'wb').write(b)\n"
         "os.makedirs('/content/results', exist_ok=True)\n"
         "if os.path.exists('/content/results/progress.json'): os.remove('/content/results/progress.json')\n"
         "log = open('/content/results/bootstrap.log', 'w')\n"
-        "subprocess.Popen(['bash', '/content/colab_bootstrap.sh'], stdout=log, stderr=subprocess.STDOUT, start_new_session=True, cwd='/content')\n"
+        "subprocess.Popen(['python3', '/content/run_eval.py'], stdout=log, stderr=subprocess.STDOUT, start_new_session=True, cwd='/content')\n"
         "print('STARTED')\n"
     ))
     if "STARTED" not in started:
         print(started)
         return 1
     print(f"run {args.run_id} started on {args.session} with {len(ids)} tasks")
-    print("watch: python scripts/colab.py follow   or   python scripts/ui/colab_ui.py -> http://127.0.0.1:8765")
+    print("watch: python scripts/colab.py follow   or   python scripts/ui/server.py -> http://127.0.0.1:8765")
     return 0
 
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Start vLLM + swegemma eval on Colab. Refuses Mac/CPU. Do not Kaggle-submit from here.
+"""Colab VM eval: set up the VM (data + pinned wheels), then run vLLM + swegemma eval.
+Refuses Mac/CPU. Do not Kaggle-submit from here. Started by `python scripts/colab.py launch`.
 
 Mirrors the Kaggle scorer where it matters: budgets come from the submission's
 eval_config.yaml, ADK compaction/cache use the scorer's values, and vLLM starts with
@@ -15,6 +16,7 @@ import datetime as dt
 import json
 import os
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -202,6 +204,192 @@ def kaggle_context_configs() -> tuple[object | None, object | None]:
     return compaction, cache
 
 
+# --------------------------------------------------------------------------- VM setup
+# `colab.py launch` uploads this file with /content/run.env and starts `python3 run_eval.py`.
+# setup() stages the selected tasks' data (Kaggle or Drive) and installs the scorer's pinned
+# wheels, then the eval itself runs in a fresh interpreter so it imports the new versions.
+
+VM = Path("/content")
+RUN_ENV = VM / "run.env"
+COMPETITION = "gemma-4-developer-agent"
+WHEELHOUSE = "metric/gemma-4-developer-agent-wheelhouse"
+# transformers/tokenizers: newer transformers (Colab ships 5.16) breaks vLLM 0.19.1 on Gemma 4
+# (AmbiguousGlobalPerLayerAttributeError on head_dim).
+PINNED = ["vllm==0.19.1", "swegemma==0.2.7", "adk-submission==0.2.11", "google-adk==1.36.1",
+          "transformers==5.13.1", "tokenizers==0.22.2"]
+# Installed in a second pip call: Colab's 7.1.0 with starlette 1.x makes every vLLM request fail
+# ('_IncludedRouter' ... 'path'). 8.1.0 needs starlette>=1 while google-adk 1.36.1 declares
+# starlette<1, so pip refuses them in one call; alone it only warns (the wheelhouse ships both).
+INSTRUMENTATOR = "prometheus-fastapi-instrumentator==8.1.0"
+PINS_OK = ("import swegemma, vllm, adk_submission, transformers as t, prometheus_fastapi_instrumentator as p; "
+           "assert vllm.__version__ == '0.19.1' and t.__version__ == '5.13.1' and p.__version__ == '8.1.0'")
+
+
+def _run(cmd: list[str], check: bool = True, **kw) -> subprocess.CompletedProcess:
+    print("+", " ".join(cmd), flush=True)
+    return subprocess.run(cmd, check=check, **kw)
+
+
+def _pip(*args: str, check: bool = True, **kw) -> subprocess.CompletedProcess:
+    return _run([sys.executable, "-m", "pip", *args], check=check, **kw)
+
+
+def _setup_progress(phase: str, message: str) -> None:
+    write_progress(Path(os.environ["RESULTS_DIR"]), {
+        "phase": phase, "index": 0, "total": 0, "instance_id": "", "resolved_so_far": 0,
+        "tasks": [], "resolution": "", "message": message, "run_id": os.environ.get("RUN_ID", ""),
+    })
+
+
+def _load_run_env() -> None:
+    """run.env holds KEY=<shell-quoted value> lines written by colab.py launch."""
+    for line in RUN_ENV.read_text(encoding="utf-8").splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            parts = shlex.split(value)
+            os.environ[key.strip()] = parts[0] if parts else ""
+    os.environ["LD_LIBRARY_PATH"] = "/usr/lib64-nvidia:" + os.environ.get("LD_LIBRARY_PATH", "")
+    os.environ.setdefault("DRIVE_DATA", "/content/drive/MyDrive/gemma/gemma-swe-competition/data")
+    os.environ.setdefault("DATA_SOURCE", "drive")
+    os.environ.setdefault("RUNS_DIR", "/content/drive/MyDrive/gemma/runs")  # "" (kaggle mode): VM only
+    os.environ.update(DATA_DIR=str(VM / "data"), SUBMISSION_DIR=str(VM / "agent"),
+                      RESULTS_DIR=str(VM / "results"), PYTHONUNBUFFERED="1", MAX_MODEL_LEN="32768")
+    os.environ["KAGGLE_API_TOKEN"] = Path("/root/.kaggle/token").read_text().strip()
+    weights = VM / "gemma_weights.txt"
+    if not os.environ.get("GEMMA_WEIGHTS") and weights.is_file():
+        os.environ["GEMMA_WEIGHTS"] = weights.read_text().strip()
+
+
+def _stage_kaggle(dst: Path) -> None:
+    """Download only the files listed in kaggle_files.txt ("path<TAB>bytes"), skipping ones already
+    on the VM at the right size. Kaggle rate-limits bursts (429): few workers, long backoff."""
+    import tarfile
+    from concurrent.futures import ThreadPoolExecutor
+
+    _pip("install", "-q", "-U", "kaggle")
+    from kaggle.api.kaggle_api_extended import KaggleApi
+
+    if (VM / "wheels.tgz").is_file():  # uploaded by the launcher; saves ~124 Kaggle calls
+        with tarfile.open(VM / "wheels.tgz") as tar:
+            tar.extractall(dst, filter="data")
+    wanted = dict(l.split("\t") for l in (VM / "kaggle_files.txt").read_text().splitlines() if l.strip())
+
+    def have(rel: str) -> bool:
+        return (dst / rel).is_file() and (dst / rel).stat().st_size == int(wanted[rel])
+
+    todo = [rel for rel in wanted if not have(rel)]
+    print(f"kaggle: {len(wanted) - len(todo)} of {len(wanted)} files already on the VM, fetching {len(todo)}", flush=True)
+
+    # No stdout/stderr redirection: it is process-global and not thread-safe (it swallowed errors).
+    def fetch(rel: str) -> str:
+        out = dst / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        api = KaggleApi()
+        api.authenticate()
+        err = "size mismatch"
+        for attempt in range(6):
+            try:
+                api.competition_download_file(COMPETITION, rel, path=str(out.parent), force=True, quiet=True)
+                if have(rel):
+                    return rel
+            except Exception as e:
+                err = f"{type(e).__name__}: {e}"
+            wait = 60 * 2 ** attempt if "429" in err else 5 * 2 ** attempt
+            print(f"retry {rel} in {wait}s ({err[:120]})", flush=True)
+            time.sleep(wait)
+        raise RuntimeError(f"kaggle download failed: {rel} ({err})")
+
+    with ThreadPoolExecutor(4) as pool:
+        for i, rel in enumerate(pool.map(fetch, todo), 1):
+            print(f"[{i}/{len(todo)}] {rel}", flush=True)
+    print("DATA_OK", len(wanted), "files", flush=True)
+
+
+def _stage_drive(dst: Path) -> None:
+    src = Path(os.environ["DRIVE_DATA"])
+    if not (src / "tasks.jsonl").is_file():
+        raise RuntimeError(f"Drive data not found at {src} (is Drive mounted?)")
+    # Only after the Drive check: creating RUNS_DIR on an unmounted /content/drive blocks drive.mount().
+    if os.environ.get("RUNS_DIR"):
+        Path(os.environ["RUNS_DIR"]).mkdir(parents=True, exist_ok=True)
+    _setup_progress("starting_vllm", "copying task data from Drive")
+    ids = [x.strip() for x in os.environ["EVAL_TASK_IDS"].split(",") if x.strip()]
+    rows = [json.loads(l) for l in (src / "tasks.jsonl").read_text().splitlines() if l.strip()]
+    if ids == ["ALL"]:
+        ids = [r["instance_id"] for r in rows]
+    (dst / "tasks.jsonl").write_text((src / "tasks.jsonl").read_text())
+    for sub in ("snapshots", "graphs", "embeddings"):
+        (dst / sub).mkdir(parents=True, exist_ok=True)
+
+    def copy(a: Path, b: Path) -> None:
+        if b.is_file() and b.stat().st_size == a.stat().st_size:
+            return
+        shutil.copyfile(a, b.with_suffix(b.suffix + ".part"))
+        os.replace(b.with_suffix(b.suffix + ".part"), b)
+
+    for row in rows:
+        if row["instance_id"] not in ids:
+            continue
+        iid, commit = row["instance_id"], row["base_commit"]
+        copy(src / "snapshots" / f"{iid}.tgz", dst / "snapshots" / f"{iid}.tgz")
+        for sub, ext in (("graphs", "json"), ("embeddings", "npz")):
+            for p in (src / sub).glob(f"*_{commit}.{ext}"):
+                copy(p, dst / sub / p.name)
+        print("staged", iid, flush=True)
+    if not (dst / "wheels").is_dir():
+        shutil.copytree(src / "wheels", dst / "wheels", ignore=shutil.ignore_patterns("desktop.ini"))
+    print("DATA_OK", flush=True)
+
+
+def _install_packages() -> None:
+    if subprocess.run([sys.executable, "-c", PINS_OK], capture_output=True).returncode == 0:
+        return
+    _setup_progress("starting_vllm", "installing scorer wheels (vllm 0.19.1, swegemma 0.2.7)")
+    _pip("install", "-q", "-U", "kagglehub")
+    # Last line only: on Colab kagglehub prints "Using Colab cache ..." to stdout before the path.
+    out = _run([sys.executable, "-c", f"import kagglehub; print(kagglehub.dataset_download({WHEELHOUSE!r}))"],
+               capture_output=True, text=True).stdout.strip().splitlines()
+    wh = out[-1] if out else ""
+    if not Path(wh).is_dir():
+        raise RuntimeError(f"bad wheelhouse path: {wh!r}")
+    print("WHEELHOUSE", wh, flush=True)
+    if _pip("install", "--find-links", wh, *PINNED, check=False).returncode != 0:
+        print("WARNING: pinned vllm 0.19.1 failed to install; falling back to latest vllm (differs from Kaggle)", flush=True)
+        _pip("install", "-U", "vllm")
+        _pip("install", "--find-links", wh, "swegemma==0.2.7", "adk-submission==0.2.11", "google-adk==1.36.1")
+    _pip("install", "--find-links", wh, INSTRUMENTATOR)
+    _pip("install", "-q", "--force-reinstall", "protobuf==6.33.6", "mcp>=2,<3")
+    _pip("install", "-q", "pytest-httpbin", "httpbin")
+    _run(["bash", "-c", "apt-get update -qq && apt-get install -y -qq python3.13-venv"], check=False)
+    _pip("uninstall", "-y", "torchaudio", check=False, capture_output=True)
+
+
+def setup() -> int:
+    """VM entry point: stage data, install pins, then run main() in a fresh interpreter."""
+    _load_run_env()
+    dst = Path(os.environ["DATA_DIR"])
+    Path(os.environ["RESULTS_DIR"]).mkdir(parents=True, exist_ok=True)
+    dst.mkdir(parents=True, exist_ok=True)
+    try:
+        if os.environ["DATA_SOURCE"] == "kaggle":
+            _setup_progress("starting_vllm", "downloading task data from Kaggle")
+            _stage_kaggle(dst)
+        else:
+            _stage_drive(dst)
+        _install_packages()
+    except Exception as exc:
+        import traceback
+
+        traceback.print_exc()
+        _setup_progress("error", f"setup failed: {str(exc)[:300]} (see bootstrap.log)")
+        return 1
+    _setup_progress("starting_vllm", "downloading weights / starting vLLM")
+    code = subprocess.run([sys.executable, __file__, "--no-setup"]).returncode
+    print(f"EVAL_EXIT {code}" if code else "EVAL_DONE", flush=True)
+    return code
+
+
+# --------------------------------------------------------------------------- eval
 def main() -> int:
     os.environ["LD_LIBRARY_PATH"] = "/usr/lib64-nvidia:" + os.environ.get("LD_LIBRARY_PATH", "")
     try:
@@ -566,4 +754,7 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
 
 
 if __name__ == "__main__":
+    # On the VM (run.env present) set up first; setup() re-runs this file with --no-setup.
+    if "--no-setup" not in sys.argv and RUN_ENV.is_file():
+        raise SystemExit(setup())
     raise SystemExit(main())

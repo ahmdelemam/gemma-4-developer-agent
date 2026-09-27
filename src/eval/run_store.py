@@ -1,7 +1,7 @@
 """Read eval runs (manifest + per-task bundles) and derive debug metrics for the score page.
 
 A run dir looks like <runs>/<run_id>/{manifest.json, notes.json, tasks/<instance_id>.json}.
-colab_run_eval.py writes it on the VM and into Google Drive; Drive for Desktop syncs it here.
+scripts/run_eval.py writes it on the VM and into Google Drive; Drive for Desktop syncs it here.
 notes.json holds edits made on the page (description) so the runner never overwrites them.
 """
 from __future__ import annotations

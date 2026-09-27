@@ -37,8 +37,8 @@ python scripts/submission.py submit "short note"
 | Script | What it does |
 |---|---|
 | `scripts/colab.py` | Colab eval CLI: `launch`, `follow`, `pull`, `auth` |
-| `scripts/ui/` | Local score page and Debug mode: `colab_ui.py` serves `status.html` and `debug.html` |
-| `scripts/colab_run_eval.py`, `scripts/colab_bootstrap.sh` | Run on the Colab VM; uploaded by `colab.py launch` |
+| `scripts/ui/` | Local score page and Debug mode: `server.py` serves `status.html` and `debug.html` |
+| `scripts/run_eval.py` | Runs on the Colab VM: setup (data + pinned wheels), then the eval; uploaded by `colab.py launch` |
 | `scripts/submission.py` | Pack `agent/` into `submissions/submission.zip` and submit it |
 
 ## Watch a Colab eval
@@ -52,7 +52,7 @@ python scripts/colab.py launch --run-id v1_dev30 --desc "v1 prompt" --agent agen
 Start the local score page (it does not allocate a GPU):
 
 ```bash
-python scripts/ui/colab_ui.py
+python scripts/ui/server.py
 ```
 
 Open http://127.0.0.1:8765. The page shows the score, a chart of past runs, the current phase, the task table, and the live log. Copies are kept in `experiments/scores/latest/progress.json` and `experiments/scores/latest/bootstrap.log`. If the Colab disk disappears, the page keeps those files instead of replacing the view with a download error.
