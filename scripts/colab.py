@@ -2,7 +2,7 @@
 """Colab eval CLI: the one entry point for running evals on the Colab VM.
 
     python scripts/colab.py launch --run-id v1_dev30 --desc "v1 prompt" --agent agent \
-        --tasks experiments/dev30.txt [--data kaggle|drive] [--new]
+        --tasks experiments/dev30.txt [--data kaggle|drive] [--gold] [--new]
     python scripts/colab.py follow [--once]   # print progress until the run ends, then save it
     python scripts/colab.py pull [--force]    # copy /content/results to experiments/runs/<run_id>/
     python scripts/colab.py auth              # check the colab CLI login and list sessions
@@ -156,6 +156,7 @@ def cmd_launch(args: argparse.Namespace) -> int:
             "DATA_SOURCE": args.data,
             "DRIVE_DATA": DRIVE_DATA,
             "RUNS_DIR": DRIVE_RUNS if args.data == "drive" else "",
+            "GOLD": "1" if args.gold else "",
         }
         (tmp_dir / "run.env").write_text(
             "".join(f"{k}={shlex.quote(v)}\n" for k, v in env_lines.items()),
@@ -275,6 +276,8 @@ def main() -> int:
                         help="file with one instance id per line, a comma list, or ALL")
     launch.add_argument("--gpu", default="A100")
     launch.add_argument("--data", choices=("kaggle", "drive"), default="kaggle", help="where the VM gets task data")
+    launch.add_argument("--gold", action="store_true",
+                        help="grade each task's reference patch instead of running the agent (no model)")
     launch.add_argument("--new", action="store_true",
                         help="create the session if it does not exist (spends compute units)")
     launch.set_defaults(func=cmd_launch)

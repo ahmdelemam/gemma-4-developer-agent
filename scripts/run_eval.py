@@ -27,6 +27,9 @@ from pathlib import Path
 
 ROOT = Path("/content") if Path("/content/agent/agent.yaml").is_file() else Path(__file__).resolve().parents[1]
 TEXT_LIMIT = 30_000
+# GOLD=1 (colab.py launch --gold): grade each task's reference patch with no model, to find
+# tasks whose hidden tests cannot pass in this environment.
+GOLD = os.environ.get("GOLD") == "1"
 
 
 def write_progress(results: Path, payload: dict) -> None:
@@ -559,7 +562,9 @@ def main() -> int:
     try:
         handle = os.environ.get("GEMMA_KAGGLEHUB", "google/gemma-4/other/gemma-4-31b-it-qat-w4a16-ct")
         weights = os.environ.get("GEMMA_WEIGHTS", "")
-        if not weights or not Path(weights).exists():
+        if GOLD:
+            print("GOLD mode: grading the reference patches, no model", flush=True)
+        elif not weights or not Path(weights).exists():
             progress["message"] = "downloading weights"
             write_progress(results, progress)
             weights = fetch_weights(handle)
@@ -637,7 +642,7 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
         pass
 
     server = VllmServer(cfg, adapter_manifest=None)
-    if not _running:
+    if not _running and not GOLD:
         progress["message"] = "starting vllm"
         write_progress(results, progress)
         server.start()
@@ -736,6 +741,7 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
         "run_id": run_id,
         "description": os.environ.get("RUN_DESC", ""),
         "label": os.environ.get("RUN_LABEL", ""),
+        "mode": "gold" if GOLD else "agent",
         "created_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "status": "running",
         "task_ids": [t.instance_id for t in tasks],
@@ -757,6 +763,13 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
         write_json(d / "manifest.json", manifest)
 
     ev = Evaluator(eval_cfg)
+    if GOLD:  # submit task.patch instead of running the agent; grading is unchanged
+        from adk_eval_core.tracing import SessionTrace
+
+        async def _gold_patch(task, *args, **kwargs):
+            return task.patch, None, SessionTrace()
+
+        ev._run_agent_sandbox = _gold_patch
     resolved = 0
     detailed_report = []
     for i, task in enumerate(tasks, 1):
