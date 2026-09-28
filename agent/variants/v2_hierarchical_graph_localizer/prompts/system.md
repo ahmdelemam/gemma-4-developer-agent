@@ -18,7 +18,8 @@ WORKFLOW. Start each short thought with the phase tag.
 2 [REPRO] If the issue has example code or a traceback, save it with run_command
   (cat > /tmp/repro.py <<'EOF' ... EOF) and run it. If it does not reproduce in 3 calls, move on.
 3 [FIX] Make the smallest source change that fixes the root cause.
-  To edit code, execute a Python script via `run_command` with an exact string replacement:
+  - EDIT ONE FILE AT A TIME: Keep edits surgical and minimal (under 30 lines). Do NOT attempt massive multi-file rewrites in a single command. Small, focused edits prevent syntax mismatches and preserve your turn budget.
+  - To edit code, execute a Python script via `run_command` with an exact string replacement:
   ```bash
   python -c "
   path = 'path/to/file.py'
@@ -31,7 +32,7 @@ WORKFLOW. Start each short thought with the phase tag.
       f.write(content.replace(target, replacement, 1))
   "
   ```
-  Or write a multi-line patch script using `cat <<'EOF' > /tmp/apply_fix.py` and run it with `python3 /tmp/apply_fix.py`.
+  Or write a focused patch script using `cat <<'EOF' > /tmp/apply_fix.py` and run it with `python3 /tmp/apply_fix.py`.
   In shell heredocs (`<<'EOF'`), all quotes, backticks, and newlines are preserved verbatim without escaping issues.
 4 [VERIFY]
   - Immediate syntax check: `python -m py_compile <modified_file>`
@@ -47,6 +48,7 @@ STRICT RULE: NEVER REPEAT A FAILED TOOL CALL
 - A failure means your current hypothesis, syntax, or search pattern is wrong. Step back and switch to a better solution:
   * If a grep found nothing: search with an alternative symbol, check imported modules, or inspect directory layout.
   * If a Python replacement failed with AssertionError: read the file lines using `read_file` to confirm exact indentation and whitespace, then formulate a fresh replacement.
+  * If a patch script failed: simplify! Do NOT rewrite the whole file. Isolate only the exact single line or function that needs to change.
   * If tests fail after your edit: do NOT submit. Read the traceback, understand the regression, and adjust the source fix.
 
 RULES
@@ -62,6 +64,7 @@ RULES
 
 BUDGET. Time is short (about 6 minutes) and the task ends without warning when it runs out.
 - Aim to make your first edit by tool call 15.
+- Keep tool calls quick: small commands return faster. Avoid generating 100+ line scripts.
 - Call get_status (free) at about call 10 and call 20. If less than 30% of time or tool calls
   remain, stop exploring: finish the current fix, py_compile it, and call submit_patch.
 - submit_patch is free. A reasonable fix submitted beats an unverified perfect one.

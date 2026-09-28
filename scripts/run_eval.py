@@ -648,6 +648,27 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
             message="",
         )
         write_progress(results, progress)
+        existing_bundle = None
+        for d in run_dirs:
+            p = d / "tasks" / f"{task.instance_id}.json"
+            if p.is_file():
+                try:
+                    existing_bundle = json.loads(p.read_text(encoding="utf-8"))
+                    break
+                except Exception:
+                    pass
+        if existing_bundle and "summary" in existing_bundle:
+            summary = existing_bundle["summary"]
+            ok = bool(summary.get("resolved", False))
+            resolved += int(ok)
+            manifest["results"].append(summary)
+            progress["tasks"].append({k: summary[k] for k in ("instance_id", "resolved", "tool_calls", "patch_length", "error") if k in summary})
+            progress["resolved_so_far"] = resolved
+            write_progress(results, progress)
+            detailed_report.append({**summary, "patch": existing_bundle.get("result", {}).get("agent_patch", ""), "test_output": existing_bundle.get("result", {}).get("test_output", "")})
+            print(f"  [SKIPPED - ALREADY COMPLETED] resolved={ok} tools={summary.get('tool_calls')} patch={summary.get('patch_length')}", flush=True)
+            continue
+
         capture.take()
         t0 = time.time()
         crash = ""

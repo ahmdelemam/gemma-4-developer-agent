@@ -179,7 +179,10 @@ def cmd_launch(args: argparse.Namespace) -> int:
     if not session_exists(args.session):
         if not args.new:
             raise SystemExit(f"session {args.session} not found; rerun with --new to create a {args.gpu} VM")
-        colab(["new", "-s", args.session, "--gpu", args.gpu], timeout=900, attempts=1)
+        new_cmd = ["new", "-s", args.session, "--gpu", args.gpu]
+        if getattr(args, "high_mem", False) or args.gpu == "A100":
+            new_cmd.append("--high-mem")
+        colab(new_cmd, timeout=900, attempts=1)
 
     running = exec_vm(args.session, (
         "import subprocess\n"
@@ -354,6 +357,8 @@ def main() -> int:
                         help="create the session if it does not exist (spends compute units)")
     launch.add_argument("--skip-embeddings", dest="skip_embeddings", action=argparse.BooleanOptionalAction,
                         default=True, help="skip downloading embeddings/*.npz files (default: True)")
+    launch.add_argument("--high-mem", dest="high_mem", action=argparse.BooleanOptionalAction,
+                        default=True, help="request high-RAM shape (default: True for A100)")
     launch.set_defaults(func=cmd_launch)
 
     follow = sub.add_parser("follow", help="print progress until the run ends, then save the results")
