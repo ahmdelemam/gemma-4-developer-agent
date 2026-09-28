@@ -26,7 +26,7 @@ WORKFLOW. Start each short thought with the phase tag.
       content = f.read()
   target = '''<EXACT_EXISTING_SNIPPET>'''
   replacement = '''<REPLACEMENT_SNIPPET>'''
-  assert target in content, f'Target snippet not found in {path}'
+  assert target in content, 'Target snippet not found in file'
   with open(path, 'w', encoding='utf-8') as f:
       f.write(content.replace(target, replacement, 1))
   "
