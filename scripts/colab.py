@@ -144,10 +144,10 @@ def kaggle_manifest(ids: list[str]) -> list[str]:
     for iid in ids:
         commit = rows[iid]["base_commit"]
         files.append(f"snapshots/{iid}.tgz")
-        for sub, ext in (("graphs", "json"), ("embeddings", "npz")):
+        for sub, ext in [("graphs", "json")]:
             files += [f"{sub}/{p.name}" for p in sorted((LOCAL_DATA / sub).glob(f"*_{commit}.{ext}"))]
     files += [f"wheels/{p.name}" for p in sorted((LOCAL_DATA / "wheels").iterdir()) if p.name != "desktop.ini"]
-    # dict.fromkeys: tasks sharing a base commit share graph/embedding files.
+    # dict.fromkeys: tasks sharing a base commit share graph files.
     return [f"{rel}\t{(LOCAL_DATA / rel).stat().st_size}" for rel in dict.fromkeys(files)]
 
 
@@ -226,6 +226,18 @@ def cmd_launch(args: argparse.Namespace) -> int:
                     if p.name != "desktop.ini":
                         tar.add(p, arcname=f"wheels/{p.name}")
             uploads.append((tmp_dir / "wheels.tgz", "/content/wheels.tgz"))
+            # Graph files for selected tasks in one upload instead of rate-limited Kaggle calls
+            with tarfile.open(tmp_dir / "graphs.tgz", "w:gz") as tar:
+                rows_by_id = {r["instance_id"]: r for r in map(json.loads, (LOCAL_DATA / "tasks.jsonl").read_text().splitlines()) if r}
+                graph_files = set()
+                for iid in ids:
+                    if iid in rows_by_id:
+                        commit = rows_by_id[iid]["base_commit"]
+                        for p in (LOCAL_DATA / "graphs").glob(f"*_{commit}.json"):
+                            graph_files.add(p)
+                for p in sorted(graph_files):
+                    tar.add(p, arcname=f"graphs/{p.name}")
+            uploads.append((tmp_dir / "graphs.tgz", "/content/graphs.tgz"))
         for local, remote in uploads:
             colab(["upload", "-s", args.session, str(local), remote], timeout=300)
 

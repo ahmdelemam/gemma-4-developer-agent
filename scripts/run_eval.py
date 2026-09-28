@@ -272,6 +272,10 @@ def _stage_kaggle(dst: Path) -> None:
     if (VM / "wheels.tgz").is_file():  # uploaded by the launcher; saves ~124 Kaggle calls
         with tarfile.open(VM / "wheels.tgz") as tar:
             tar.extractall(dst, filter="data")
+    if (VM / "graphs.tgz").is_file():  # uploaded by the launcher; saves Kaggle calls
+        with tarfile.open(VM / "graphs.tgz") as tar:
+            tar.extractall(dst, filter="data")
+    (dst / "embeddings").mkdir(parents=True, exist_ok=True)
     wanted = dict(l.split("\t") for l in (VM / "kaggle_files.txt").read_text().splitlines() if l.strip())
 
     def have(rel: str) -> bool:
@@ -332,7 +336,7 @@ def _stage_drive(dst: Path) -> None:
             continue
         iid, commit = row["instance_id"], row["base_commit"]
         copy(src / "snapshots" / f"{iid}.tgz", dst / "snapshots" / f"{iid}.tgz")
-        for sub, ext in (("graphs", "json"), ("embeddings", "npz")):
+        for sub, ext in [("graphs", "json")]:
             for p in (src / sub).glob(f"*_{commit}.{ext}"):
                 copy(p, dst / sub / p.name)
         print("staged", iid, flush=True)
