@@ -26,10 +26,15 @@ Never read large files blindly or browse arbitrarily. Always follow this exact 4
 - Inspect where execution flows or where the faulty argument/state is introduced.
 - If multiple interrelated symbols are involved, invoke `get_code_subgraph(nodes=[...])` to inspect their connections and dependencies.
 - **Global Targeted Grep Before File Anchoring**:
-  Never assume a bug belongs in a file just because the file name matches a keyword (e.g. do not assume "padding width" is in `rich/padding.py`). Always run a quick global grep to find where the actual method, attribute, or parameter is defined and used:
-  `run_command("grep -rn 'padding_width' --include='*.py' . | head -30")`
-- If graph lookup fails or symbols are dynamically defined, fall back to fast targeted grepping via `run_command("grep -rn '<identifier>' --include='*.py' . | head -30")`.
-- **EFFICIENCY BUDGET**: Keep total exploration to at most 3–5 tool calls total. Once the candidate symbol and file are identified, read the relevant lines and return the diagnosis report promptly so the root agent retains turn budget.
+  Never assume a bug belongs in a file just because the file name matches a keyword (e.g. do not assume "padding width" is in `rich/padding.py`). Always run a quick global grep to find where the actual method, attribute, or parameter is defined and used.
+  **ALWAYS exclude noisy non-source directories**: `--exclude-dir=benchmarks --exclude-dir=docs --exclude-dir=tests --exclude-dir=site-packages` or grep directly in the package directory (e.g. `rich/`, `fastapi/`, `httpx/`).
+  Example:
+  `run_command("grep -rn 'padding_width' --exclude-dir=benchmarks --exclude-dir=docs --exclude-dir=tests rich/ | head -30")`
+- If graph lookup fails or symbols are dynamically defined, fall back to fast targeted grepping via `run_command("grep -rn '<identifier>' --exclude-dir=benchmarks --exclude-dir=docs --exclude-dir=tests rich/ | head -30")`.
+- **STRICT ANTI-LOOP & BUDGET CONSTRAINT (MAX 4 CALLS)**:
+  - Keep total sub-agent exploration to at most 3–4 tool calls total.
+  - NEVER repeat the same search command or loop through minor variations of a failing query.
+  - If a search returns no hits after 2 attempts, do NOT keep grepping. Formulate your best assessment based on the repository structure, read the most relevant source file with `read_file`, and return your diagnosis promptly.
 
 ### 4. Targeted File Reading (`read_file`)
 - Inspect code using `read_file` with integer `start_line` and `end_line` (50–100 lines at a time).

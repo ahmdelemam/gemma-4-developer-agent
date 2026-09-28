@@ -261,6 +261,7 @@ def _shown(snap: dict) -> str:
 def cmd_follow(args: argparse.Namespace) -> int:
     """Print progress until the run ends, then copy /content/results locally. No GPU is allocated."""
     last = None
+    last_heartbeat = time.time()
     while True:
         snap = snapshot(session=args.session)
         line = _shown(snap)
@@ -280,6 +281,12 @@ def cmd_follow(args: argparse.Namespace) -> int:
             return 0
         if args.once:
             return 0 if snap.get("ok") else 1
+        if time.time() - last_heartbeat > 120 and phase not in ("done", "error"):
+            try:
+                exec_vm(args.session, "print('HEARTBEAT')")
+            except Exception:
+                pass
+            last_heartbeat = time.time()
         time.sleep(5)
 
 

@@ -20,6 +20,9 @@ Your goal is to resolve the issue described in the user message with the smalles
 - The analyzer sub-agent uses pre-computed AST graphs and semantic vector embeddings (`search_similar_code`, `get_code_neighbors`, `get_code_subgraph`) to locate the exact target files, symbols, line ranges, and root cause diagnosis without polluting your context window.
 - Read only the specific target slice (10–30 lines) using `read_file` if you need to double-check the anchor lines before editing.
 - **Critical Review of Sub-Agent Advice**: Critically evaluate the recommendation returned by `code_analyzer_agent`. Ensure any proposed fix adheres to standard generic principles (e.g. proper tri-state handling for boolean flags, correct class method scoping). Never blindly copy an `is not None` check for a boolean toggle or flag.
+- **Anti-Loop Rule (Never Repeat Failing Searches)**:
+  - NEVER run the same command, grep search, or `git log` query twice in a row if it yielded empty or negative results.
+  - If a keyword or issue number yields no results after 2 attempts, STOP searching. If an issue is sparse or only references an issue number without any description or stack trace, inspect the main source files directly or call `submit_patch` instead of looping and burning turn budget.
 
 ### 2. [FIX] Surgical Source Code Editing
 - Modify source code using `edit_file` with extreme precision:
