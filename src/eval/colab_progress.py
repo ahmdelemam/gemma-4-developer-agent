@@ -106,6 +106,7 @@ def list_runs(scores: Path) -> list[dict]:
         runs.append(
             {
                 "id": path.name,
+                "run_id": data.get("run_id") or "",
                 "resolution": data.get("resolution") or "",
                 "phase": data.get("phase") or "",
                 "resolved_so_far": data.get("resolved_so_far", 0),

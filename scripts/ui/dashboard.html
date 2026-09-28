@@ -141,9 +141,18 @@
     <h2>Live log</h2>
     <p id="l-log-src" class="hint"></p>
     <pre id="l-log" class="log">Waiting for the log…</pre>
-    <h2 data-tip="Score of every archived Colab run (oldest left) plus the running one as “now”. Green = at or above the 2/7 gate, blue = below it, red = zero.">Score each run</h2>
-    <div class="panel"><svg id="l-chart" class="chart" role="img" aria-label="Score of each evaluation run"></svg></div>
-    <h2><span id="l-tasks-title">This run on the VM</span></h2>
+    <h2 data-tip="Score of archived Colab runs, newest on the right, 5 per page, plus the running one as “now”. Each bar shows resolved/total and the change from the run before it; the dashed line is the best score so far. Click a bar to show that run's tasks below.">Score each run</h2>
+    <div class="panel">
+      <div class="row">
+        <div class="chips" id="l-range"><span class="chip on" data-range="all">All runs</span><span class="chip" data-range="today">Today</span></div>
+        <span class="grow"></span>
+        <span id="l-page" class="hint"></span>
+        <button class="btn" id="l-older" title="Older runs">‹</button>
+        <button class="btn" id="l-newer" title="Newer runs">›</button>
+      </div>
+      <svg id="l-chart" class="chart" role="img" aria-label="Score of each evaluation run"></svg>
+    </div>
+    <h2><span id="l-tasks-title">This run on the VM</span> <a href="#" id="l-latest" class="hint" hidden>show latest</a></h2>
     <div class="panel">
       <table>
         <thead><tr>
@@ -161,6 +170,7 @@
       <table>
         <thead><tr>
           <th>When</th>
+          <th>Run</th>
           <th class="num">Score</th>
           <th>Resolved</th>
           <th>Phase</th>
@@ -253,7 +263,7 @@ msgs (+new, kept): messages in the context; kept = reused from the previous call
 </main>
 <script>
 "use strict";
-var S = { runs: [], run: null, task: null, cmp: null, sort: { key: "", dir: 1 }, types: {}, tab: "tasks", sub: "timeline", openAll: false, jmode: "tree" };
+var S = { runs: [], run: null, task: null, cmp: null, sort: { key: "", dir: 1 }, types: {}, tab: "tasks", sub: "timeline", openAll: false, jmode: "tree", livePick: "", livePage: 0, liveRange: "all" };
 var LIMIT = 32768;
 
 function $(id) { return document.getElementById(id); }
@@ -955,7 +965,6 @@ function renderCompare() {
 }
 
 /* ---------- live: the Colab VM's progress.json, log and archived scores (/api/state) ---------- */
-var GATE = 2 / 7 * 100;
 function problemLines(log) {
   var keys = ["EVAL_ERROR", "Traceback", "Exception", "checksum", "MD5", "NO_CUDA"];
   return (log || "").split("\n").filter(function (line) { return keys.some(function (k) { return line.indexOf(k) !== -1; }); }).slice(-8);
@@ -965,12 +974,10 @@ function renderLive(state) {
   var p = state.progress || {}, resolved = Number(p.resolved_so_far || 0), total = Number(p.total || 0), phase = p.phase || "waiting";
   var score = Number(state.score || 0), rt = state.run_times || {};
   $("l-score").replaceChildren(score.toFixed(1), h("small", { text: "%" }));
-  var gate = total >= 7 ? (resolved >= 2 ? "gate met" : "gate not met") : "gate needs 7 tasks";
   var secs = rt.started_at ? ((rt.finished_at ? new Date(rt.finished_at) : new Date()) - new Date(rt.started_at)) / 1000 : null;
   var meta = [
     h("b", { text: (p.resolution || (resolved + " / " + total)) + " resolved" }), " · ",
-    h("span", { text: phase + (total ? " " + (p.index || 0) + "/" + total : "") }), " · ",
-    h("span", { text: gate, tip: "Smoke-test gate: at least 2 of 7 tasks resolved (≈28.6%). Judged once 7 tasks are scored; below it a change is not worth a leaderboard submission." }),
+    h("span", { text: phase + (total ? " " + (p.index || 0) + "/" + total : "") }),
     secs != null ? " · " : "", secs != null ? h("span", { text: "run time " + dur(secs) + (rt.finished_at ? "" : " (running)") }) : null, " · ",
     h("span", { cls: "dim", text: "last download " + (localTime(state.fetched_at) || "—") })
   ];
@@ -1002,17 +1009,23 @@ function drawLive(state, highlights) {
   box.textContent = state.log || state.log_error || "No saved log yet. The page keeps experiments/scores/latest/bootstrap.log and only replaces it when Colab still has the file.";
   if (nearBottom) box.scrollTop = box.scrollHeight;
 
-  var points = (state.runs || []).slice().reverse().map(function (r) { return { label: localTime(r.id).slice(5, 16), score: Number(r.score || 0), detail: r.resolution || r.phase }; });
-  if (p.phase === "task" || p.phase === "starting_vllm") points.push({ label: "now", score: Number(state.score || 0), detail: p.phase });
-  drawScoreChart(points);
+  var runs = state.runs || [], picked = S.livePick && runs.find(function (r) { return r.id === S.livePick; });
+  if (S.livePick && !picked) S.livePick = "";
+  drawScoreChart(scorePoints(state));
 
   var tasks = (p.tasks || []).slice(), title = "This run on the VM", note = "";
-  if (p.instance_id && !tasks.some(function (t) { return t.instance_id === p.instance_id; })) tasks.push({ instance_id: p.instance_id + " (running)", resolved: null, tool_calls: "", patch_length: "" });
-  if (!tasks.length) {
-    var past = (state.runs || []).find(function (r) { return (r.tasks || []).length; });
-    if (past) { tasks = past.tasks; title = "Last finished run"; note = past.id + " · " + (past.resolution || "") + ". The VM has not scored a task yet."; }
+  if (picked) {
+    tasks = picked.tasks || []; title = "Run " + (picked.run_id || picked.id);
+    note = localTime(picked.id) + " · " + (picked.resolution || picked.phase || "") + (tasks.length ? "" : " · no task results saved");
+  } else {
+    if (p.instance_id && !tasks.some(function (t) { return t.instance_id === p.instance_id; })) tasks.push({ instance_id: p.instance_id + " (running)", resolved: null, tool_calls: "", patch_length: "" });
+    if (!tasks.length) {
+      var past = runs.find(function (r) { return (r.tasks || []).length; });
+      if (past) { tasks = past.tasks; title = "Last finished run" + (past.run_id ? " · " + past.run_id : ""); note = localTime(past.id) + " · " + (past.resolution || "") + ". The VM has not scored a task yet."; }
+    }
   }
   $("l-tasks-title").textContent = title;
+  $("l-latest").hidden = !picked;
   $("l-tasks-empty").hidden = tasks.length > 0 && !note;
   $("l-tasks-empty").textContent = note || "No task result yet.";
   $("l-tasks").replaceChildren.apply($("l-tasks"), tasks.map(function (t) {
@@ -1021,29 +1034,80 @@ function drawLive(state, highlights) {
       h("td", { cls: "num", text: fmt(t.tool_calls) }), h("td", { cls: "num" + (t.patch_length === 0 ? " no" : ""), text: fmt(t.patch_length) })]);
   }));
 
-  var runs = state.runs || [];
   $("l-runs").replaceChildren.apply($("l-runs"), runs.length ? runs.map(function (r) {
-    return h("tr", null, [h("td", { text: localTime(r.id) }), h("td", { cls: "num", text: Number(r.score || 0).toFixed(1) + "%" }), h("td", { text: r.resolution || "—" }), h("td", { cls: r.phase === "error" ? "no" : "", text: r.phase || "" }), h("td", { cls: "hint", text: r.message || "" })]);
-  }) : [h("tr", null, [h("td", { colspan: 5, cls: "empty", text: "No finished run yet." })])]);
+    return h("tr", { cls: "click" + (r.id === S.livePick ? " sel" : ""), onclick: function () { pickLiveRun(r.id === S.livePick ? "" : r.id); } }, [h("td", { text: localTime(r.id) }), h("td", { text: r.run_id || "—" }), h("td", { cls: "num", text: Number(r.score || 0).toFixed(1) + "%" }), h("td", { text: r.resolution || "—" }), h("td", { cls: r.phase === "error" ? "no" : "", text: r.phase || "" }), h("td", { cls: "hint", text: r.message || "" })]);
+  }) : [h("tr", null, [h("td", { colspan: 6, cls: "empty", text: "No finished run yet." })])]);
 }
-function drawScoreChart(points) {
-  var svg = $("l-chart"), w = 1280, hh = 260, left = 36, right = 12, top = 16, bottom = 42, iw = w - left - right, ih = hh - top - bottom;
+var CHART_PAGE = 5;
+function todayLocal() { var d = new Date(), p = function (n) { return String(n).padStart(2, "0"); }; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
+function scorePoints(state) {
+  // Oldest first; delta = change in points from the previous run that finished (errored runs are skipped).
+  var p = state.progress || {}, prev = null, today = todayLocal();
+  var pts = (state.runs || []).slice().reverse().map(function (r) {
+    var score = Number(r.score || 0), err = r.phase === "error";
+    var pt = { id: r.id, name: r.run_id || "", when: localTime(r.id), score: score, res: r.resolution || "", err: err, delta: err || prev == null ? null : score - prev };
+    if (!err) prev = score;
+    return pt;
+  });
+  if (S.liveRange === "today") pts = pts.filter(function (pt) { return pt.when.slice(0, 10) === today; });
+  if (p.phase === "task" || p.phase === "starting_vllm") {
+    pts.push({ id: "", name: p.run_id || "now", when: "running", score: Number(state.score || 0), res: p.resolution || ((p.resolved_so_far || 0) + "/" + (p.index || 0)), live: true, delta: null });
+  }
+  return pts;
+}
+function pickLiveRun(id) {
+  // Show one archived run's tasks below the chart ("" = back to the latest run) and page the chart to it.
+  S.livePick = id;
+  if (id && S.live) {
+    var pts = scorePoints(S.live);
+    if (!pts.some(function (pt) { return pt.id === id; })) { S.liveRange = "all"; syncRangeChips(); pts = scorePoints(S.live); }
+    var i = pts.findIndex(function (pt) { return pt.id === id; });
+    if (i >= 0) S.livePage = Math.floor((pts.length - 1 - i) / CHART_PAGE);
+  }
+  if (S.live) drawLive(S.live, problemLines(S.live.log));
+}
+function syncRangeChips() { Array.prototype.forEach.call(document.querySelectorAll("#l-range .chip"), function (c) { c.classList.toggle("on", c.dataset.range === S.liveRange); }); }
+function drawScoreChart(all) {
+  var n = all.length, pages = Math.max(1, Math.ceil(n / CHART_PAGE));
+  S.livePage = Math.min(Math.max(0, S.livePage || 0), pages - 1);
+  var end = n - S.livePage * CHART_PAGE, points = all.slice(Math.max(0, end - CHART_PAGE), end);
+  $("l-page").textContent = n ? (Math.max(0, end - CHART_PAGE) + 1) + "–" + end + " of " + n + " runs" : "";
+  $("l-older").disabled = S.livePage >= pages - 1;
+  $("l-newer").disabled = S.livePage <= 0;
+
+  var svg = $("l-chart"), w = svg.clientWidth || 1280, hh = 260, left = 44, right = 12, top = 40, bottom = 42, iw = w - left - right, ih = hh - top - bottom;
   svg.setAttribute("viewBox", "0 0 " + w + " " + hh); svg.replaceChildren();
-  function el(n, at, text) { var e = document.createElementNS("http://www.w3.org/2000/svg", n); Object.keys(at).forEach(function (k) { e.setAttribute(k, at[k]); }); if (text != null) e.textContent = text; svg.appendChild(e); return e; }
-  el("line", { x1: left, y1: top + ih, x2: left + iw, y2: top + ih, stroke: "#d5dde6" });
-  [0, 50, 100].forEach(function (t) { var y = top + ih - t / 100 * ih; el("line", { x1: left, y1: y, x2: left + iw, y2: y, stroke: "#eef2f6" }); el("text", { x: 4, y: y + 4, fill: "#5c6b7a", "font-size": 11 }, String(t)); });
-  var gy = top + ih - GATE / 100 * ih;
-  el("line", { x1: left, y1: gy, x2: left + iw, y2: gy, stroke: "#c47b12", "stroke-dasharray": "4 4" });
-  el("text", { x: left + 6, y: gy - 4, fill: "#c47b12", "font-size": 11 }, "2/7 gate");
-  if (!points.length) { el("text", { x: left + 12, y: top + 28, fill: "#5c6b7a", "font-size": 14 }, "No evaluation has been archived yet."); return; }
-  var gap = iw / points.length, bw = Math.min(48, gap * 0.55);
+  function el(n, at, text, parent) { var e = document.createElementNS("http://www.w3.org/2000/svg", n); Object.keys(at).forEach(function (k) { e.setAttribute(k, at[k]); }); if (text != null) e.textContent = text; (parent || svg).appendChild(e); return e; }
+  if (!points.length) { el("text", { x: left + 12, y: top + 28, fill: "#5c6b7a", "font-size": 14 }, S.liveRange === "today" ? "No run finished today." : "No evaluation has been archived yet."); return; }
+  // Zoom the y axis to the scores seen so small differences between runs stay visible.
+  var best = null;
+  all.forEach(function (pt) { if (!pt.err && !pt.live && (!best || pt.score > best.score)) best = pt; });
+  var yMax = Math.min(100, Math.max(20, Math.ceil((Math.max.apply(null, all.map(function (pt) { return pt.score; })) + 8) / 10) * 10));
+  var step = yMax > 50 ? 20 : 10;
+  function y(v) { return top + ih - v / yMax * ih; }
+  for (var t = 0; t <= yMax; t += step) {
+    el("line", { x1: left, y1: y(t), x2: left + iw, y2: y(t), stroke: t ? "#eef2f6" : "#d5dde6" });
+    el("text", { x: left - 6, y: y(t) + 4, "text-anchor": "end", fill: "#5c6b7a", "font-size": 11 }, t + "%");
+  }
+  if (best) {
+    el("line", { x1: left, y1: y(best.score), x2: left + iw, y2: y(best.score), stroke: "#1f8a4c", "stroke-dasharray": "5 4" });
+    el("text", { x: left + iw - 4, y: y(best.score) - 5, "text-anchor": "end", fill: "#1f8a4c", "font-size": 11, "font-weight": 600, stroke: "#fff", "stroke-width": 3, "paint-order": "stroke" }, "best " + best.score.toFixed(1) + "%" + (best.name ? " · " + best.name : ""));
+  }
+  var gap = iw / CHART_PAGE, bw = Math.min(90, gap * 0.5), offset = (CHART_PAGE - points.length) * gap;
   points.forEach(function (pt, i) {
-    var x = left + i * gap + (gap - bw) / 2, bh = Math.max(10, pt.score / 100 * ih), y = top + ih - bh;
-    var bar = el("rect", { x: x, y: y, width: bw, height: bh, rx: 4, fill: pt.score <= 0 ? "#c43c3c" : (pt.score + 0.01 >= GATE ? "#1f8a4c" : "#2f6feb") });
-    var tt = document.createElementNS("http://www.w3.org/2000/svg", "title"); tt.textContent = pt.label + " · " + pt.score.toFixed(1) + "% · " + (pt.detail || ""); bar.appendChild(tt);
-    el("text", { x: x + bw / 2, y: y - 6, "text-anchor": "middle", fill: "#1c2430", "font-size": 12 }, pt.score.toFixed(0) + "%");
-    el("text", { x: x + bw / 2, y: top + ih + 16, "text-anchor": "middle", fill: "#5c6b7a", "font-size": 11 }, pt.label);
-    el("text", { x: x + bw / 2, y: top + ih + 30, "text-anchor": "middle", fill: "#5c6b7a", "font-size": 11 }, pt.detail || "");
+    var cx = left + offset + i * gap + gap / 2, bh = Math.max(3, top + ih - y(pt.score)), sel = !!S.livePick && pt.id === S.livePick;
+    var g = el("g", { style: "cursor:pointer" });
+    g.addEventListener("click", function () { pickLiveRun(pt.live || sel ? "" : pt.id); });
+    el("rect", { x: cx - gap / 2 + 4, y: 2, width: gap - 8, height: hh - 4, rx: 8, fill: sel ? "#eef2f6" : "transparent" }, null, g);
+    el("rect", { x: cx - bw / 2, y: top + ih - bh, width: bw, height: bh, rx: 4, fill: pt.err ? "#c43c3c" : pt.live ? "#c47b12" : "#2f6feb", "fill-opacity": S.livePick && !sel ? 0.45 : 1 }, null, g);
+    el("title", {}, (pt.name ? pt.name + " · " : "") + pt.when + " · " + pt.score.toFixed(1) + "% · " + (pt.res || "") + (pt.err ? " · error" : "") + "\nClick to show its tasks below.", g);
+    el("text", { x: cx, y: top + ih - bh - 6, "text-anchor": "middle", fill: "#1c2430", "font-size": 13, "font-weight": 650 }, pt.score.toFixed(1) + "%" + (pt.res ? "  (" + pt.res + ")" : ""), g);
+    if (pt.delta != null) {
+      var d = Math.round(pt.delta * 10) / 10;
+      el("text", { x: cx, y: top + ih - bh - 22, "text-anchor": "middle", fill: d > 0 ? "#1f8a4c" : d < 0 ? "#c43c3c" : "#8a97a5", "font-size": 11, "font-weight": 600 }, d > 0 ? "▲ +" + d.toFixed(1) + " pts" : d < 0 ? "▼ " + d.toFixed(1) + " pts" : "= same", g);
+    }
+    el("text", { x: cx, y: top + ih + 17, "text-anchor": "middle", fill: "#1c2430", "font-size": 12, "font-weight": sel ? 700 : 600 }, pt.name || (pt.err ? "error" : "—"), g);
+    el("text", { x: cx, y: top + ih + 32, "text-anchor": "middle", fill: "#5c6b7a", "font-size": 11 }, pt.live ? "running now" : pt.when.slice(5, 16) + (pt.err ? " · error" : ""), g);
   });
 }
 function pollLive() {
@@ -1103,6 +1167,12 @@ Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"), function (
 Array.prototype.forEach.call(document.querySelectorAll("#subtabs .tab"), function (t) { t.addEventListener("click", function () { showSub(t.dataset.sub); }); });
 
 Array.prototype.forEach.call(document.querySelectorAll("[data-tip]"), function (el) { addTip(el, el.dataset.tip); });
+$("l-older").addEventListener("click", function () { S.livePage++; if (S.live) drawScoreChart(scorePoints(S.live)); });
+$("l-newer").addEventListener("click", function () { S.livePage--; if (S.live) drawScoreChart(scorePoints(S.live)); });
+$("l-latest").addEventListener("click", function (e) { e.preventDefault(); pickLiveRun(""); });
+Array.prototype.forEach.call(document.querySelectorAll("#l-range .chip"), function (c) {
+  c.addEventListener("click", function () { S.liveRange = c.dataset.range; S.livePage = 0; syncRangeChips(); if (S.live) drawScoreChart(scorePoints(S.live)); });
+});
 $("l-open").addEventListener("click", function (e) { e.preventDefault(); showTab("live"); });
 
 showTab(hashGet("tab") || "tasks");
