@@ -130,7 +130,7 @@ def pack_agent(agent_dir: Path, dest: Path) -> None:
                 tar.add(p, arcname="agent/" + p.relative_to(agent_dir).as_posix())
 
 
-def kaggle_manifest(ids: list[str]) -> list[str]:
+def kaggle_manifest(ids: list[str], *, skip_embeddings: bool = True) -> list[str]:
     """"<path>\t<bytes>" lines for the competition files the selected tasks need (same set the
     Drive copy stages). Sizes come from the local copy so the VM can skip files it already has."""
     if not (LOCAL_DATA / "tasks.jsonl").is_file() or not (LOCAL_DATA / "wheels").is_dir():
@@ -141,10 +141,13 @@ def kaggle_manifest(ids: list[str]) -> list[str]:
     if unknown:
         raise SystemExit(f"unknown task ids: {', '.join(unknown)}")
     files = ["tasks.jsonl"]
+    subs = [("graphs", "json")]
+    if not skip_embeddings:
+        subs.append(("embeddings", "npz"))
     for iid in ids:
         commit = rows[iid]["base_commit"]
         files.append(f"snapshots/{iid}.tgz")
-        for sub, ext in [("graphs", "json")]:
+        for sub, ext in subs:
             files += [f"{sub}/{p.name}" for p in sorted((LOCAL_DATA / sub).glob(f"*_{commit}.{ext}"))]
     files += [f"wheels/{p.name}" for p in sorted((LOCAL_DATA / "wheels").iterdir()) if p.name != "desktop.ini"]
     # dict.fromkeys: tasks sharing a base commit share graph files.
@@ -168,7 +171,7 @@ def cmd_launch(args: argparse.Namespace) -> int:
             ids = [json.loads(l)["instance_id"] for l in (LOCAL_DATA / "tasks.jsonl").read_text().splitlines() if l.strip()]
         else:
             ids = ["ALL"]
-    manifest = kaggle_manifest(ids) if args.data == "kaggle" else []
+    manifest = kaggle_manifest(ids, skip_embeddings=args.skip_embeddings) if args.data == "kaggle" else []
     token = os.environ.get("KAGGLE_API_TOKEN") or load_env().get("KAGGLE_API_TOKEN", "")
     if not token:
         raise SystemExit("KAGGLE_API_TOKEN is not set (needed on the VM to download Gemma weights)")
@@ -188,10 +191,14 @@ def cmd_launch(args: argparse.Namespace) -> int:
 
     # drivemount needs an interactive OAuth grant, so it cannot run from here (output is captured).
     # ismount, not isdir: a stray local /content/drive/MyDrive folder must not pass as mounted.
-    if args.data == "drive":
-        mounted = colab(["exec", "-s", args.session], stdin="import os\nprint('MOUNTED' if os.path.ismount('/content/drive') else 'NOT_MOUNTED')\n")
-        if "NOT_MOUNTED" in mounted:
-            raise SystemExit(f"Drive is not mounted; run `colab drivemount -s {args.session}`, grant access, then rerun")
+    drive_mounted = False
+    try:
+        mounted = colab(["exec", "-s", args.session], stdin="import os\nprint('MOUNTED' if os.path.ismount('/content/drive') else 'NOT_MOUNTED')\n", check=False)
+        drive_mounted = "MOUNTED" in mounted and "NOT_MOUNTED" not in mounted
+    except Exception:
+        pass
+    if args.data == "drive" and not drive_mounted:
+        raise SystemExit(f"Drive is not mounted; run `colab drivemount -s {args.session}`, grant access, then rerun")
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
@@ -203,7 +210,7 @@ def cmd_launch(args: argparse.Namespace) -> int:
             "EVAL_TASK_IDS": ",".join(ids),
             "DATA_SOURCE": args.data,
             "DRIVE_DATA": DRIVE_DATA,
-            "RUNS_DIR": DRIVE_RUNS if args.data == "drive" else "",
+            "RUNS_DIR": DRIVE_RUNS if (args.data == "drive" or drive_mounted) else "",
         }
         (tmp_dir / "run.env").write_text(
             "".join(f"{k}={shlex.quote(v)}\n" for k, v in env_lines.items()),
@@ -345,6 +352,8 @@ def main() -> int:
     launch.add_argument("--data", choices=("kaggle", "drive"), default="kaggle", help="where the VM gets task data")
     launch.add_argument("--new", action="store_true",
                         help="create the session if it does not exist (spends compute units)")
+    launch.add_argument("--skip-embeddings", dest="skip_embeddings", action=argparse.BooleanOptionalAction,
+                        default=True, help="skip downloading embeddings/*.npz files (default: True)")
     launch.set_defaults(func=cmd_launch)
 
     follow = sub.add_parser("follow", help="print progress until the run ends, then save the results")

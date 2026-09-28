@@ -1,6 +1,6 @@
 name: swe_agent
 model: gemma-4-31b-it-qat-w4a16-ct
-description: Hierarchical SWE agent with dedicated code analyzer sub-agent for graph/embedding localization.
+description: Single-loop SWE agent (v1). Grep-first, small edits, verify, submit.
 instruction: !include prompts/system.md
 tools:
   - run_command
@@ -8,9 +8,10 @@ tools:
   - edit_file
   - get_status
   - submit_patch
+  # Kept attached because the harness advertises them in the task prompt; calling a
+  # tool that is not attached raises inside ADK and loses the patch.
   - get_code_neighbors
+  - search_similar_code
   - get_code_subgraph
-  - agent_tool:
-      config_path: sub_agents/code_analyzer.yaml
-      skip_summarization: true
+  # write_file omitted: "/tmp/x" resolves to /workspace/tmp/x and pollutes the patch.
 generate_content_config: !include configs/sampling.yaml
