@@ -459,8 +459,15 @@ def main() -> int:
     env = {**os.environ, **cfg,
            "DATA_DIR": str(data), "SUBMISSION_DIR": str(WORK / "agent"),
            "RESULTS_DIR": str(results), "GEMMA_WEIGHTS": str(weights),
-           "RUNS_DIR": "", "PYTHONUNBUFFERED": "1", "MAX_MODEL_LEN": os.environ.get("MAX_MODEL_LEN", "32768"),
-           "GPU_MEMORY_UTILIZATION": os.environ.get("GPU_MEMORY_UTILIZATION", "0.80"),
+           "RUNS_DIR": "", "PYTHONUNBUFFERED": "1",
+           # run.env is authoritative: it carries `--max-model-len`. The literal fallback has to be
+           # read from cfg FIRST, because this dict is evaluated on the Kaggle kernel where
+           # MAX_MODEL_LEN/GPU_MEMORY_UTILIZATION are never set - spreading cfg first and then
+           # overwriting the key silently forced 32768 on a 2xT4 (0.72 GiB of KV cache), so vLLM
+           # aborted with "estimated maximum model length is 1696" and the flag did nothing.
+           "MAX_MODEL_LEN": cfg.get("MAX_MODEL_LEN") or os.environ.get("MAX_MODEL_LEN", "32768"),
+           "GPU_MEMORY_UTILIZATION": (cfg.get("GPU_MEMORY_UTILIZATION")
+                                      or os.environ.get("GPU_MEMORY_UTILIZATION", "0.80")),
            # Caches on the big overlay, not on the 20 GB /kaggle/working that has to hold the results.
            "XDG_CACHE_HOME": "/tmp/gemma-cache", "HF_HOME": "/tmp/gemma-cache/hf",
            "VLLM_CACHE_ROOT": "/tmp/gemma-cache/vllm", "TRITON_CACHE_DIR": "/tmp/gemma-cache/triton",
@@ -539,6 +546,9 @@ def write_kernel(run_id: str, ids: list[str], agent_dir: Path, *, label: str, de
     env_lines = {
         "RUN_ID": run_id, "RUN_DESC": desc, "RUN_LABEL": label,
         "EVAL_TASK_IDS": ",".join(ids), **(extra_env or {}),
+        # Plumbed so a small-card run can trade KV cache for headroom (0.80 leaves only 0.72 GiB
+        # on a 2xT4). Honoured by the kernel only because it reads cfg before its own environment.
+        "GPU_MEMORY_UTILIZATION": os.environ.get("GPU_MEMORY_UTILIZATION", "0.80"),
     }
     env_text = "".join(f"{k}={v}\n" for k, v in env_lines.items())
     payload = payload_tar(agent_dir, env_text)
