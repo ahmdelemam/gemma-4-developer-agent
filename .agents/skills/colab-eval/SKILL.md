@@ -91,6 +91,7 @@ Shows detailed run logs, tool call traces, and diffs in the browser.
 
 ## Tips
 
-- Run a small eval (2-3 tasks) first to verify changes before a full run
+- Run a small eval (10 tasks) first to verify changes before a full run
 - Compare variant results side-by-side using the score page
 - Check `experiments/runs/` for raw run logs if the UI doesn't show enough detail
+- Analyze run using `.agents/skills/analyze-run/SKILL.md`

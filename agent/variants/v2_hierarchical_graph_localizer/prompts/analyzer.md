@@ -7,9 +7,13 @@ Never read large files blindly or browse arbitrarily. Always follow this exact 4
 - Extract high-signal code tokens from the issue statement:
   - Class names (`CamelCase`)
   - Function and method names (`snake_case`)
-  - Error messages, exception types (`ValueError`, `TypeError`, `KeyError`), and HTTP status codes
+  - Multi-word phrases and concepts: When an issue mentions a concept like "padding width", "table border", or "header style", immediately derive candidate snake_case identifiers (e.g., `padding_width`, `_get_padding_width`, `border_style`) and search for them across the codebase.
+  - Error messages, exception types (`ValueError`, `TypeError`, `KeyError`, `AssertionError`), and HTTP status codes
   - File paths or module references mentioned in tracebacks
   - Configuration flags or environment variable names (e.g., `NO_COLOR`, `DEBUG`, `ENABLE_FEATURE`).
+- **Sparse Issues & Issue Numbers**:
+  If the issue is terse or only references an issue number (e.g., "Fix #3104", "Fixes #3053"), search recent git commits for context:
+  `run_command("git log -n 15 --grep='3104' --oneline")` or `run_command("git log -n 10 --oneline")`.
 
 ### 2. Semantic Code Search (`search_similar_code`)
 - Find candidate AST nodes using `search_similar_code(query, k=5)`.
@@ -21,6 +25,9 @@ Never read large files blindly or browse arbitrarily. Always follow this exact 4
 - Trace caller-callee and dependency relationships using `get_code_neighbors(node, edge_type=None, max_neighbors=25)`.
 - Inspect where execution flows or where the faulty argument/state is introduced.
 - If multiple interrelated symbols are involved, invoke `get_code_subgraph(nodes=[...])` to inspect their connections and dependencies.
+- **Global Targeted Grep Before File Anchoring**:
+  Never assume a bug belongs in a file just because the file name matches a keyword (e.g. do not assume "padding width" is in `rich/padding.py`). Always run a quick global grep to find where the actual method, attribute, or parameter is defined and used:
+  `run_command("grep -rn 'padding_width' --include='*.py' . | head -30")`
 - If graph lookup fails or symbols are dynamically defined, fall back to fast targeted grepping via `run_command("grep -rn '<identifier>' --include='*.py' . | head -30")`.
 - **EFFICIENCY BUDGET**: Keep total exploration to at most 3–5 tool calls total. Once the candidate symbol and file are identified, read the relevant lines and return the diagnosis report promptly so the root agent retains turn budget.
 
@@ -39,6 +46,7 @@ When your diagnosis is complete, return a concise, structured markdown report co
 
 ## Rules for Recommended Minimal Fixes
 - **Generality & Robustness**: Fix the root cause with clean, idiomatic Python. Never recommend hardcoded test-specific hacks.
+- **Defensive Guards vs Bare Asserts**: In rendering, layout, formatting, or parsing loops, never retain bare `assert` statements (such as `assert self.body is not None` or `assert obj is not None`). Bare asserts crash when processing partial or empty structures. Replace with defensive conditionals (`if self.body is not None: ...`).
 - **Standalone Toggle Handling**:
   - Never combine a new boolean toggle into an existing unrelated `if` statement (e.g., never recommend `if existing or new:`).
   - Never recommend `if env.get(KEY) is not None` for boolean toggles or flags, because `""` and `"0"` are not `None`.
