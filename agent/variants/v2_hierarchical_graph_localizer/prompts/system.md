@@ -17,7 +17,7 @@ Your goal is to resolve the issue described in the user message with the smalles
 - **CRITICAL - SINGLE INVOCATION RULE (NEVER CALL SUB-AGENT TWICE)**:
   - Invoke `code_analyzer_agent` **EXACTLY ONCE** at the start of the task (turn 1).
   - After you receive the analyzer report, calling `code_analyzer_agent` again is **STRICTLY PROHIBITED**. Re-invoking the sub-agent resets context, burns turns, and causes budget exhaustion. Rely exclusively on `read_file` and `run_command` for all subsequent work.
-- The analyzer sub-agent uses pre-computed AST graphs and semantic vector embeddings (`search_similar_code`, `get_code_neighbors`, `get_code_subgraph`) to locate the exact target files, symbols, line ranges, and root cause diagnosis without polluting your context window.
+- The analyzer sub-agent uses pre-computed AST graphs (`get_code_neighbors`, `get_code_subgraph`) and targeted source search to locate the exact target files, symbols, line ranges, and root cause diagnosis without polluting your context window.
 - Read only the specific target slice (10–30 lines) using `read_file` if you need to double-check the anchor lines before editing.
 - **Critical Review of Sub-Agent Advice**: Critically evaluate the recommendation returned by `code_analyzer_agent`. Ensure any proposed fix adheres to standard generic principles (e.g. proper tri-state handling for boolean flags, correct class method scoping). Never blindly copy an `is not None` check for a boolean toggle or flag.
 - **Anti-Loop Rule (Never Repeat Failing Searches)**:
@@ -50,12 +50,16 @@ Your goal is to resolve the issue described in the user message with the smalles
     - NEVER use `sed -i` for code modifications: nested shell escaping and backslashes will corrupt Python syntax.
     - **Regex & Backtick Strings**: When editing lines containing backticks (`` ` ``), nested quotes, or complex regular expression character classes, JSON/tool-call argument parsers may mangle the strings. Use Python via `run_command` (as shown above) to perform the replacement directly on the file without argument corruption.
   - **Robust Software Engineering Patterns**:
-    - **Defensive Runtime Code vs `assert`**: In production library code (rendering, formatting, layout, parsing), NEVER rely on bare `assert` statements (e.g. `assert self.body is not None`, `assert header.row is not None`, `assert obj is not None`). Bare asserts fail with unhandled `AssertionError` in user applications when handling empty, partial, or malformed data structures. Always replace bare asserts with defensive guards:
+    - **Defensive Runtime Code vs `assert`**: In production library code (rendering, formatting, layout, parsing), NEVER rely on bare `assert` statements (e.g. `assert self.body is not None`, `assert header.row is not None`, `assert obj is not None`). Bare asserts fail with unhandled `AssertionError` in user applications when handling empty, partial, or malformed data structures. Always replace bare asserts with defensive guards.
+      **CRITICAL - PARTIAL STRUCTURE RENDERING**: NEVER early-return or discard the entire object when an optional child section is missing (e.g. NEVER write `if self.header is None or self.body is None: return`). Instead, render each section that exists independently:
       ```python
       if self.header is not None and self.header.row is not None:
-          ...
+          for column in self.header.row.cells:
+              table.add_column(column.content)
       if self.body is not None:
-          ...
+          for row in self.body.rows:
+              row_content = [element.content for element in row.cells]
+              table.add_row(*row_content)
       ```
     - **Sentinel & Identity Comparison**: When checking whether a variable equals a sentinel default (such as `inspect.Parameter.empty` or a custom singleton), always use identity comparison (`is` / `is not`) instead of equality (`==` / `!=`). User classes frequently override `__eq__` and will raise unexpected exceptions or return non-boolean objects.
   - **Generic Environment & Configuration Handling**:

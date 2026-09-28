@@ -15,18 +15,15 @@ Never read large files blindly or browse arbitrarily. Always follow this exact 4
   If the issue is terse or only references an issue number (e.g., "Fix #3104", "Fixes #3053"), search recent git commits for context:
   `run_command("git log -n 15 --grep='3104' --oneline")` or `run_command("git log -n 10 --oneline")`.
 
-### 2. Semantic Code Search (`search_similar_code`)
-- Find candidate AST nodes using `search_similar_code(query, k=5)`.
-- Limit `k` to 3–5 candidate symbols to keep search results concise, fast, and focused.
-- **CRITICAL**: The query MUST be an AST symbol name, class name, or method identifier (e.g., `HTTPConnection`, `parse_header`, `BaseModel`).
-- **NEVER** pass conversational English phrases or natural language sentences into `search_similar_code`, as the offline vector search indexes node symbol keys and cosine similarities.
-
-### 3. Graph Neighborhood Exploration (`get_code_neighbors` & `get_code_subgraph`)
-- Trace caller-callee and dependency relationships using `get_code_neighbors(node, edge_type=None, max_neighbors=25)`.
+### 2. AST Graph Exploration (`get_code_neighbors` & `get_code_subgraph`)
+- Query pre-computed repository graphs directly using `get_code_neighbors(node, edge_type=None, max_neighbors=25)`.
+- Trace caller-callee and dependency relationships from candidate AST nodes (`calls`, `defines`, `inherits`, `imports`).
 - Inspect where execution flows or where the faulty argument/state is introduced.
 - If multiple interrelated symbols are involved, invoke `get_code_subgraph(nodes=[...])` to inspect their connections and dependencies.
+
+### 3. Targeted Source Grepping & Symbol Discovery
 - **Global Targeted Grep Before File Anchoring**:
-  Never assume a bug belongs in a file just because the file name matches a keyword (e.g. do not assume "padding width" is in `rich/padding.py`). Always run a quick global grep to find where the actual method, attribute, or parameter is defined and used.
+  Never assume a bug belongs in a file just because the file name matches a keyword (e.g. do not assume "padding width" is in `rich/padding.py`). Always run a quick targeted grep to find where the actual method, attribute, or parameter is defined and used.
   **ALWAYS exclude noisy non-source directories**: `--exclude-dir=benchmarks --exclude-dir=docs --exclude-dir=tests --exclude-dir=site-packages` or grep directly in the package directory (e.g. `rich/`, `fastapi/`, `httpx/`).
   Example:
   `run_command("grep -rn 'padding_width' --exclude-dir=benchmarks --exclude-dir=docs --exclude-dir=tests rich/ | head -30")`
