@@ -45,6 +45,10 @@ Your goal is to resolve the issue described in the user message with the smalles
       "
       ```
     - NEVER use `sed -i` for code modifications: nested shell escaping and backslashes will corrupt Python syntax.
+    - **Regex & Backtick Strings**: When editing lines containing backticks (`` ` ``), nested quotes, or complex regular expression character classes, JSON/tool-call argument parsers may mangle the strings. Use Python via `run_command` (as shown above) to perform the replacement directly on the file without argument corruption.
+  - **Robust Software Engineering Patterns**:
+    - **Defensive Runtime Code vs `assert`**: In production library code, never rely on bare `assert` statements (e.g. `assert obj is not None`) in rendering, formatting, or parsing paths. Bare asserts fail violently in user applications if input is incomplete or None. Always replace bare asserts with defensive guards (`if obj is not None and ...:` or fallback defaults).
+    - **Sentinel & Identity Comparison**: When checking whether a variable equals a sentinel default (such as `inspect.Parameter.empty` or a custom singleton), always use identity comparison (`is` / `is not`) instead of equality (`==` / `!=`). User classes frequently override `__eq__` and will raise unexpected exceptions or return non-boolean objects.
   - **Generic Environment & Configuration Handling**:
     - **Never** combine a new boolean toggle into an existing unrelated `if` statement (e.g., never write `if existing_flag is not None or new_flag:`).
     - Handle new configuration toggles as their own standalone block with BOTH explicit enabled (`True`) and explicit disabled (`False`) branches:
