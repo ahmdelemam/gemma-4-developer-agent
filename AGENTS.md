@@ -14,7 +14,7 @@
 | Script | Job |
 |---|---|
 | `scripts/colab.py` | Colab eval CLI: `launch`, `follow`, `pull`, `auth` |
-| `scripts/kaggle.py` | Kaggle eval CLI: runs the same eval on a Kaggle GPU kernel in the background — `probe`, `plan`, `launch`, `follow`, `pull`, `analyze`, `run` |
+| `scripts/kaggle.py` | Kaggle eval CLI: runs the same eval on a Kaggle GPU kernel in the background — subcommands as of now: `python scripts/kaggle.py --help` |
 | `scripts/run_eval.py` | Runs on the Colab VM: setup (task data + pinned wheels), then the eval |
 | `scripts/ui/server.py` (+ `status.html`, `debug.html`) | Local score page and Debug mode |
 | `scripts/submission.py` | `pack` and `submit` the agent |

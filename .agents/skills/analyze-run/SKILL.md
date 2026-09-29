@@ -165,12 +165,14 @@ the top 3 actions, and the report path.
   agent just buys more loop.
 - Don't propose prompt rules that restate an existing rule the model already ignored; say why the
   existing rule failed and change the mechanism (tool, skill, sampling) instead.
-- Before trusting any local number, check the two trees match: `python scripts/submission.py pack` ships only
-  what `agent.yaml` reaches through `!include`/`config_path` (it ignores `skills:`), while `colab.py`
-  uploads the whole agent dir. A red pack (static gate in `src/eval/validate_bundle.py`) also means the tree
+- Before trusting any local number, prove the two trees match: every packer and launcher now ships the
+  same set from `src/eval/agent_tree.py` (`!include`, `config_path` and `skills:`), and all of them print
+  the same tree digest — compare it with the run's `agent.sha256` (Kaggle) or `launch.json['tree_sha256']`
+  (Colab). A red pack (static gates in `src/eval/validate_bundle.py`, run by `pack`) also means the tree
   under analysis is not the tree that could be submitted — report that before ranking agent failures.
-- Score-relevant env artifacts are usually a *version* mismatch, not a missing package: compare the
-  snapshot's own pins (`pyproject.toml`, `poetry.lock`) with what the sandbox actually imported (rich's
-  `test_markdown_render`/`test_inline_code` fail on Pygments >= 2.20 while the lock pins 2.15.1).
+- Score-relevant env artifacts are usually a *version* mismatch, not a missing package: compare what the
+  snapshot's own pins claim with what the sandbox actually imported. Verifiable in this repo:
+  `src/eval/oracle_pytest.py` installs `pygments==2.20.0` into the sandbox, and rich's
+  `test_markdown_render`/`test_inline_code` fail on it (see `experiments/analysis/v2_rich11_eval_*.md`).
 - Windows console: the script forces UTF-8; if you write your own one-off Python, set
   `PYTHONIOENCODING=utf-8` and put it in the scratchpad, not the repo.

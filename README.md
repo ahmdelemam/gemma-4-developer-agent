@@ -37,7 +37,7 @@ python scripts/submission.py submit "short note"
 | Script | What it does |
 |---|---|
 | `scripts/colab.py` | Colab eval CLI: `launch`, `follow`, `pull`, `auth` |
-| `scripts/kaggle.py` | Kaggle eval CLI: same eval on a Kaggle GPU kernel — `probe`, `plan`, `launch`, `follow`, `pull`, `analyze`, `stop`, `run` |
+| `scripts/kaggle.py` | Kaggle eval CLI: same eval on a Kaggle GPU kernel — subcommands as of now: `python scripts/kaggle.py --help` |
 | `scripts/ui/` | Local score page and Debug mode: `server.py` serves `status.html` and `debug.html` |
 | `scripts/run_eval.py` | Runs on the Colab VM: setup (data + pinned wheels), then the eval; uploaded by `colab.py launch` |
 | `scripts/submission.py` | Pack `agent/` into `submissions/submission.zip` and submit it |
