@@ -2,5 +2,19 @@ temperature: 0.2
 top_p: 0.95
 top_k: 40
 max_output_tokens: 8192
+# Mechanical backstop for repeat loops, which are the biggest failure mode at 48-task scale:
+# in v5_rich48_a100, 26/48 tasks had identical-call streaks >=3 and 20 of the 23 empty-patch tasks
+# burned 42-50 of 50 tool calls re-running the same empty search (streaks of 16-45) before submitting
+# nothing. Prompt rules against repeating have not held, so penalise the repetition itself.
+# 0.2 is the low end of the range the design report cites (levers.md: presence_penalty 0.2-0.5, A).
+# Caveat to watch in the next run: vLLM adds the prompt tokens to the penalty counters, so a penalty
+# this low should still leave exact-snippet copying (str.replace) intact - check edits_ok/edits and
+# that no resolved task regressed.
+presence_penalty: 0.2
 thinking_config:
+  # Host schema wants an int >= 1 when the key is present (omitting it defaults to 4096, but
+  # src/eval/validate_bundle.py rejects a missing value and the 0.00 LB was thinking_budget: 0).
+  # adk-submission 0.2.11 does not forward thinking_budget; include_thoughts: false is what
+  # actually disables thinking, and 2048 is what every measured run so far used.
+  thinking_budget: 2048
   include_thoughts: false
