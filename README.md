@@ -37,9 +37,27 @@ python scripts/submission.py submit "short note"
 | Script | What it does |
 |---|---|
 | `scripts/colab.py` | Colab eval CLI: `launch`, `follow`, `pull`, `auth` |
+| `scripts/kaggle.py` | Kaggle eval CLI: same eval on a Kaggle GPU kernel — `probe`, `plan`, `launch`, `follow`, `pull`, `analyze`, `stop`, `run` |
 | `scripts/ui/` | Local score page and Debug mode: `server.py` serves `status.html` and `debug.html` |
 | `scripts/run_eval.py` | Runs on the Colab VM: setup (data + pinned wheels), then the eval; uploaded by `colab.py launch` |
 | `scripts/submission.py` | Pack `agent/` into `submissions/submission.zip` and submit it |
+
+## Kaggle: what works and what does not (checked 2026-09-28)
+
+The Kaggle runner (`scripts/kaggle.py`) is built and validated for everything except the GPU shape:
+
+- **Works**: private kernels pushed from the CLI, the competition data, the wheelhouse dataset and the
+  Gemma 4 model mount as kernel sources; the agent tree/`run_eval.py` are embedded in the kernel as a
+  base64 payload (files uploaded next to `code_file` do **not** reach the kernel); pins install with
+  `uv` in ~75 s (pip's resolver hung for 105 min on the same dependency set); a stuck kernel can be
+  ended with `scripts/kaggle.py stop --run-id <id> --yes` (the CLI has no stop/cancel).
+- **Blocked**: this account only gets **2xT4 (15 GB each)** for notebook runs. `NvidiaTeslaA100` and
+  `NvidiaL4` are rejected with `400 Bad Request`; `NvidiaL4X4` and `NvidiaL4X1` are accepted and then
+  silently downgraded to the default 2xT4. The 31B QAT model cannot start there (`vLLM: Engine core
+  initialization failed`), so a Kaggle sweep is impossible until an L4/A100 shape is available.
+  Verify any id with `python scripts/kaggle.py probe --gpu --accelerator <id>` (prints `nvidia-smi -L`);
+  the web editor's Session options may offer shapes the API does not accept.
+
 
 ## Watch a Colab eval
 
