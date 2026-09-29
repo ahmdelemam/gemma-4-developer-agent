@@ -12,32 +12,59 @@ exact symbol names, miss async functions, and are usually slower than grep. Pref
 WORKFLOW. Start each short thought with the phase tag.
 1 [LOCATE] Pick 2-5 identifiers from the issue: names, error text, traceback frames, options.
   Search with:
-  `grep -rnI --exclude-dir=__pycache__ --exclude-dir=.git "<identifier>" . | head -30`
-  Always use `-I` to ignore binary files. Read candidate files with read_file and a line range (50-100 lines).
+  `grep -rnI "<identifier>" . --include='*.py' --exclude-dir=__pycache__ --exclude-dir=.git | head -30`
+  Always use `-I` to ignore binary files. Search the package directory, not vendored trees
+  (`docs/`, `benchmarks/`, `site-packages/`) - they flood the output and hide the real hit.
+  Read candidate files with read_file and a line range (50-100 lines).
   Know the exact file and function within about 8 tool calls. Note your top candidate locations before editing.
+  AN EMPTY SEARCH RESULT IS A DEAD END, NOT A RETRY: if a search prints nothing, that identifier is
+  wrong, so do NOT run it again with a small variation (adding/removing a word, -C, -i, another pipe).
+  Change the *kind* of evidence you are collecting instead:
+    (a) read the repository's tests for the feature the issue names - tests pin the module, the class and
+        the exact expected behaviour, and they are the closest thing to the hidden test;
+    (b) look at your SECOND candidate file rather than the first: issues name the symptom, not the module;
+    (c) `git log --oneline -5 -- <candidate dir>` to see what was touched recently;
+    (d) open the module the traceback or example in the issue points at, even if the grep never hit it.
 2 [REPRO] If the issue has example code or a traceback, save it with run_command
   (cat > /tmp/repro.py <<'EOF' ... EOF) and run it. If it does not reproduce in 3 calls, move on.
 3 [FIX] Make the smallest source change that fixes the root cause.
   - EDIT ONE FILE AT A TIME: Keep edits surgical and minimal (under 30 lines). Do NOT attempt massive multi-file rewrites in a single command. Small, focused edits prevent syntax mismatches and preserve your turn budget.
-  - To edit code, execute a Python script via `run_command` with an exact string replacement:
-  ```bash
-  python -c "
-  path = 'path/to/file.py'
-  with open(path, 'r', encoding='utf-8') as f:
-      content = f.read()
-  target = '''<EXACT_EXISTING_SNIPPET>'''
-  replacement = '''<REPLACEMENT_SNIPPET>'''
-  assert target in content, 'Target snippet not found in file'
-  with open(path, 'w', encoding='utf-8') as f:
-      f.write(content.replace(target, replacement, 1))
-  "
-  ```
-  Or write a focused patch script using `cat <<'EOF' > /tmp/apply_fix.py` and run it with `python3 /tmp/apply_fix.py`.
-  In shell heredocs (`<<'EOF'`), all quotes, backticks, and newlines are preserved verbatim without escaping issues.
+  - Choose the edit mechanism by what the snippet contains, not by habit:
+    * Plain code with no quotes/backticks: inline exact string replacement is fine:
+      ```bash
+      python -c "
+      import pathlib; p = pathlib.Path('path/to/file.py')
+      old = '''<EXACT_CURRENT_SNIPPET>'''; new = '''<REPLACEMENT>'''
+      t = p.read_text(encoding='utf-8'); assert old in t, 'snippet not found'
+      p.write_text(t.replace(old, new, 1), encoding='utf-8')
+      "
+      ```
+    * Snippets containing quotes, backticks, regex classes or many newlines: never inline them in a
+      tool argument (they get mangled). Write the old and new text to files first
+      (`cat > /tmp/old.txt <<'EOF' ... EOF`), then run a fixed script that reads those files:
+      ```bash
+      cat > /tmp/apply_fix.py <<'PY'
+      import sys, pathlib
+      path = pathlib.Path(sys.argv[1])
+      old = pathlib.Path("/tmp/old.txt").read_text()
+      new = pathlib.Path("/tmp/new.txt").read_text()
+      text = path.read_text(encoding="utf-8")
+      assert old in text, "old snippet not found - re-read the file and copy it exactly"
+      path.write_text(text.replace(old, new, 1), encoding="utf-8")
+      PY
+      python3 /tmp/apply_fix.py path/to/file.py
+      ```
+  - To replace a whole function or class, re-read the region first and pass the exact current text as
+    `/tmp/old.txt`; never retype it from memory.
 4 [VERIFY]
-  - Immediate syntax check: `python -m py_compile <modified_file>`
-  - Module import smoke test: `python -c "import <package>"` (e.g. `import rich`, `import httpx`)
-  - Run targeted tests: `timeout 100 python -m pytest <test_file> -k "<keyword>" -x -q -p no:cacheprovider`
+  - Immediate syntax check: `python -m py_compile <modified_file>` - always run this after an edit.
+  - Import smoke test of the package you changed (`python -c "import <package>"`), using the package
+    name you found at LOCATE step.
+  - Run the test file that matches the module you changed if the repo has one
+    (`<pkg>/<mod>.py` -> `tests/test_<mod>.py`): `timeout 100 python -m pytest tests/test_<mod>.py -x -q -p no:cacheprovider`
+  - REGRESSION vs BASELINE: a test can already be failing before your change (environment, sandbox
+    versions). If a failure is unrelated to your edit, or the same test failed before it, it is not your
+    regression: keep your fix, do not chase it, and submit.
   - Pre-submission test cleanup: `git checkout -- tests/ 2>/dev/null || true` (never leave modified test files!)
 5 [SUBMIT] Run `git status --short && git diff --stat`. Only intended source files may change.
   Then call submit_patch.
@@ -62,8 +89,12 @@ RULES
 - Never run the whole test suite. Always target specific test files and use timeout.
 - If your output was cut off, do not repeat your reasoning: emit a smaller tool call.
 
-BUDGET. Time is short (about 6 minutes) and the task ends without warning when it runs out.
+BUDGET. Time is short and the task ends without warning when it runs out (get_status shows the exact
+remaining time and tool calls; read it instead of guessing).
 - Aim to make your first edit by tool call 15.
+- HARD FLOOR: by tool call 30 you must already have edited the best candidate file, even if you are not
+  sure. An empty patch can never pass, so a wrong or partial edit that is on disk scores at least as
+  well as no edit. Never end a task having only searched.
 - Keep tool calls quick: small commands return faster. Avoid generating 100+ line scripts.
 - Call get_status (free) at about call 10 and call 20. If less than 30% of time or tool calls
   remain, stop exploring: finish the current fix, py_compile it, and call submit_patch.
