@@ -793,6 +793,20 @@ def cmd_follow(args: argparse.Namespace) -> int:
     return 0
 
 
+def copy_into(src: Path, dst: Path) -> None:
+    """Copy `src` to `dst`, treating "already the same file" as a no-op.
+
+    `kaggle kernels output` can place an artefact at its final path by itself, and for a
+    single-shard pull `sub` IS `dest/vm`, so `bootstrap.log` was being copied onto itself.
+    `shutil.copy2` raises SameFileError for that, which turned a *successful* pull into a
+    traceback at the end of `run`/`follow`/`pull`.
+    """
+    if src.resolve() == dst.resolve():
+        return
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+
+
 def cmd_pull(args: argparse.Namespace) -> int:
     """kernels output -> experiments/runs/<run_id>/ (manifest.json, tasks/*.json), which is what the digest reads."""
     dest = run_dir(args.run_id)
@@ -819,7 +833,7 @@ def cmd_pull(args: argparse.Namespace) -> int:
             if p.is_file():
                 out = dest / p.relative_to(src)
                 out.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(p, out)
+                copy_into(p, out)
                 bundle_count += 1
         man = src / "manifest.json"
         if man.is_file():
@@ -831,7 +845,7 @@ def cmd_pull(args: argparse.Namespace) -> int:
         for extra in ("progress.json", "bootstrap.log"):
             p = sub / "results" / extra if extra.endswith(".json") else sub / extra
             if p.is_file():
-                shutil.copy2(p, dest / "vm" / (f"{extra}" if len(refs) == 1 else f"s{i}-{extra}"))
+                copy_into(p, dest / "vm" / (f"{extra}" if len(refs) == 1 else f"s{i}-{extra}"))
     if not merged.get("_head"):
         print(f"nothing pulled into {dest}; check `python scripts/kaggle.py logs --run-id {args.run_id}`")
         return 1
