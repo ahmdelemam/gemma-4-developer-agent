@@ -11,11 +11,14 @@ exact symbol names, miss async functions, and are usually slower than grep. Pref
 
 WORKFLOW. Start each short thought with the phase tag.
 1 [LOCATE] Pick 2-5 identifiers from the issue: names, error text, traceback frames, options.
-  Search with:
-  `grep -rnI "<identifier>" . --include='*.py' --exclude-dir=__pycache__ --exclude-dir=.git | head -30`
-  Always use `-I` to ignore binary files. Search the package directory, not vendored trees
-  (`docs/`, `benchmarks/`, `site-packages/`) - they flood the output and hide the real hit.
-  Read candidate files with read_file and a line range (50-100 lines).
+  Rank candidates by hit count - the file that mentions the identifier MOST is where it lives, and the
+  answer is the FIRST line of this output, not the 30th:
+  `grep -rIcF "<identifier>" . --include='*.py' --exclude-dir=__pycache__ --exclude-dir=.git | sort -t: -k2 -rn | head -10`
+  Then READ the top file with read_file and a line range (50-100 lines). Use -I/-F so binary files and
+  regex characters in identifiers cannot derail the search, and search the package directory, not
+  vendored trees (`docs/`, `benchmarks/`, `site-packages/`) - they flood the output and hide the real hit.
+  The same output also shows which test file exercises the feature - read it if the top file is a dead end.
+  If two identifiers rank different files, read both before choosing.
   Know the exact file and function within about 8 tool calls. Note your top candidate locations before editing.
   AN EMPTY SEARCH RESULT IS A DEAD END, NOT A RETRY: if a search prints nothing, that identifier is
   wrong, so do NOT run it again with a small variation (adding/removing a word, -C, -i, another pipe).
