@@ -2,17 +2,14 @@ temperature: 0.2
 top_p: 0.95
 top_k: 40
 max_output_tokens: 8192
-# Mechanical backstop for repeat loops, which are the biggest failure mode at 48-task scale:
-# in v5_rich48_a100, 26/48 tasks had identical-call streaks >=3 (streak range 1-45); of the 23
-# empty-patch tasks 20 submitted, 18 of those after 42-49 counted calls, and the repeated call was a
-# mix of empty searches and re-run repro scripts. 3 more tasks died on the 5-minute wall before any
-# edit. Prompt rules against repeating have not held, so penalise the repetition itself.
-# 0.2 is the low end of the range the design report cites (levers.md: presence_penalty 0.2-0.5, A).
-# Check in the next run (edits/edits_ok do NOT exist for command-based edits - all 48 v5 tasks report
-# 0/0 and first_edit_call null, so read those as 'no data', not as a regression): the patches-written
-# rate (non-empty patch), empty patches below 23/48, max_repeat_streak <= 3, and no previously resolved
-# task regressed.
-presence_penalty: 0.2
+# presence_penalty is deliberately NOT set for this submission. vLLM counts PROMPT tokens in the
+# penalty, and Gemma's tool-call markers appear throughout the tool schemas that sit in every request,
+# so a penalty strong enough to break the repeat loops (0.2) may also suppress tool emission - a
+# catastrophic, silent failure mode whose downside is a 0.00 run. It was added to attack the loop
+# bucket (26/48 tasks with identical-call streaks in v5), but nothing has measured it yet: the two
+# runs that carried it (v7_rich48_t4, v8_rich48_full) never reached the model at all (0 tokens, server
+# dead from the start), so the A/B is still open. Re-add it only with a run that shows tool calls and
+# edits, then compare loops and edits against the same tree without it.
 thinking_config:
   # Host schema wants an int >= 1 when the key is present (omitting it defaults to 4096, but
   # src/eval/validate_bundle.py rejects a missing value and the 0.00 LB was thinking_budget: 0).
