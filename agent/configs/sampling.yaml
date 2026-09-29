@@ -3,13 +3,15 @@ top_p: 0.95
 top_k: 40
 max_output_tokens: 8192
 # Mechanical backstop for repeat loops, which are the biggest failure mode at 48-task scale:
-# in v5_rich48_a100, 26/48 tasks had identical-call streaks >=3 and 20 of the 23 empty-patch tasks
-# burned 42-50 of 50 tool calls re-running the same empty search (streaks of 16-45) before submitting
-# nothing. Prompt rules against repeating have not held, so penalise the repetition itself.
+# in v5_rich48_a100, 26/48 tasks had identical-call streaks >=3 (streak range 1-45); of the 23
+# empty-patch tasks 20 submitted, 18 of those after 42-49 counted calls, and the repeated call was a
+# mix of empty searches and re-run repro scripts. 3 more tasks died on the 5-minute wall before any
+# edit. Prompt rules against repeating have not held, so penalise the repetition itself.
 # 0.2 is the low end of the range the design report cites (levers.md: presence_penalty 0.2-0.5, A).
-# Caveat to watch in the next run: vLLM adds the prompt tokens to the penalty counters, so a penalty
-# this low should still leave exact-snippet copying (str.replace) intact - check edits_ok/edits and
-# that no resolved task regressed.
+# Check in the next run (edits/edits_ok do NOT exist for command-based edits - all 48 v5 tasks report
+# 0/0 and first_edit_call null, so read those as 'no data', not as a regression): the patches-written
+# rate (non-empty patch), empty patches below 23/48, max_repeat_streak <= 3, and no previously resolved
+# task regressed.
 presence_penalty: 0.2
 thinking_config:
   # Host schema wants an int >= 1 when the key is present (omitting it defaults to 4096, but
