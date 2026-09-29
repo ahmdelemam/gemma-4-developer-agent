@@ -19,6 +19,9 @@ the one-submission-per-day budget. Always separate *agent* failures from *measur
   take the newest `manifest.json` by `created_at`. Other runs in the same folder are useful for comparison.
 - `scripts/digest.py` (this skill) turns 50-600 KB bundles into short digests. Do not load raw task
   JSON into context; it is mostly repeated prompt history. Use the digest, `task --full`, or `grep`.
+- `scripts/compare_runs.py` (this skill) answers the A/B question: buckets side by side across runs, and
+  with `--flips` the exact tasks whose verdict changed between the last two (`--all` covers every run
+  that has a summary). Use it instead of re-ranking runs by hand.
 - Context docs (read the relevant parts, not all): `references/levers.md` (harness facts, known Gemma 4
   issues, what each config knob does — condensed from the two research reports), the run's own config
   snapshot, current `agent/`, `docs/gemma4-swe-agent-research-report.md`, `docs/swe-agent-design-research-report.md`.
