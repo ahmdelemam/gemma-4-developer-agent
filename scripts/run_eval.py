@@ -495,16 +495,27 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
     if torch.cuda.is_available():
         mem_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
     # Host scoring is 4x L4 / 32k. One 22GB L4 OOMs 31B QAT. A100 40GB fits 32k with one sequence.
+    # Small-card profiles must come from measurements, not from "smaller context fits easier": on
+    # 2x T4 (14.6GB each) the old `else` default of 4096 @ util 0.80 could not allocate its KV cache
+    # at all ("1.33 GiB KV cache is needed ... available 0.72 GiB", t4load5), while 16384 @ util 0.92
+    # with the same conservative extras served a whole task (t4load6). tp=2 is what makes a 2-card
+    # profile possible, so it is the condition for the branch.
     if gpus >= 4:
-        default_len, extra = "32768", []
+        default_len, default_util, extra = "32768", "0.80", []
     elif mem_gb >= 35:
-        default_len, extra = "32768", ["--max-num-seqs", "1", "--limit-mm-per-prompt", '{"image":0}']
+        default_len, default_util, extra = "32768", "0.80", [
+            "--max-num-seqs", "1", "--limit-mm-per-prompt", '{"image":0}'
+        ]
+    elif gpus >= 2:
+        default_len, default_util, extra = "16384", "0.92", [
+            "--enforce-eager", "--max-num-seqs", "1", "--limit-mm-per-prompt", '{"image":0}'
+        ]
     else:
-        default_len, extra = "4096", [
+        default_len, default_util, extra = "4096", "0.80", [
             "--enforce-eager", "--max-num-seqs", "1", "--limit-mm-per-prompt", '{"image":0}'
         ]
     max_len = int(os.environ.get("MAX_MODEL_LEN", default_len))
-    gpu_mem = float(os.environ.get("GPU_MEMORY_UTILIZATION", "0.80"))
+    gpu_mem = float(os.environ.get("GPU_MEMORY_UTILIZATION", default_util))
     print(f"gpus={gpus} tp={tp} mem_gb={mem_gb:.1f} max_model_len={max_len} gpu_mem={gpu_mem}")
 
     cfg = VllmConfig(
