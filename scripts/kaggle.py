@@ -460,18 +460,21 @@ def main() -> int:
            "DATA_DIR": str(data), "SUBMISSION_DIR": str(WORK / "agent"),
            "RESULTS_DIR": str(results), "GEMMA_WEIGHTS": str(weights),
            "RUNS_DIR": "", "PYTHONUNBUFFERED": "1",
-           # run.env is authoritative: it carries `--max-model-len`. The literal fallback has to be
-           # read from cfg FIRST, because this dict is evaluated on the Kaggle kernel where
-           # MAX_MODEL_LEN/GPU_MEMORY_UTILIZATION are never set - spreading cfg first and then
-           # overwriting the key silently forced 32768 on a 2xT4 (0.72 GiB of KV cache), so vLLM
-           # aborted with "estimated maximum model length is 1696" and the flag did nothing.
-           "MAX_MODEL_LEN": cfg.get("MAX_MODEL_LEN") or os.environ.get("MAX_MODEL_LEN", "32768"),
-           "GPU_MEMORY_UTILIZATION": (cfg.get("GPU_MEMORY_UTILIZATION")
-                                      or os.environ.get("GPU_MEMORY_UTILIZATION", "0.80")),
+           # MAX_MODEL_LEN / GPU_MEMORY_UTILIZATION are deliberately NOT defaulted here: see the
+           # pass-through below.
            # Caches on the big overlay, not on the 20 GB /kaggle/working that has to hold the results.
            "XDG_CACHE_HOME": "/tmp/gemma-cache", "HF_HOME": "/tmp/gemma-cache/hf",
            "VLLM_CACHE_ROOT": "/tmp/gemma-cache/vllm", "TRITON_CACHE_DIR": "/tmp/gemma-cache/triton",
            "TORCHINDUCTOR_CACHE_DIR": "/tmp/gemma-cache/inductor"}
+    # Only pass through knobs the caller actually declared. run_eval.py owns their defaults - it
+    # sizes max_model_len from the VRAM ladder of the card it was actually given - so inventing
+    # 32768 at this layer overrode that ladder on every Kaggle run: a 2xT4 has ~0.7 GiB of KV
+    # cache left after the weights and cannot serve 32k, so vLLM aborted with "estimated maximum
+    # model length is 1696" while the caller's --max-model-len never took effect.
+    for _key in ("MAX_MODEL_LEN", "GPU_MEMORY_UTILIZATION"):
+        _value = cfg.get(_key) or os.environ.get(_key)
+        if _value:
+            env[_key] = _value
     log("starting run_eval.py")
     code = subprocess.run([sys.executable, str(KG / "run_eval.py"), "--no-setup"], env=env, cwd=str(WORK)).returncode
     log(f"run_eval.py exited {code}")
@@ -535,6 +538,15 @@ def agent_digest(agent_dir: Path) -> str:
     return tree_digest(agent_dir)
 
 
+def max_model_len_env(value: str | None) -> dict[str, str]:
+    """Forward a context length only when the caller actually asked for one.
+
+    Sending a default from here is what defeated run_eval.py's VRAM ladder - the layer that
+    knows what the card can serve. An unset flag must mean "you decide", not "32768".
+    """
+    return {"MAX_MODEL_LEN": str(value)} if value else {}
+
+
 def write_kernel(run_id: str, ids: list[str], agent_dir: Path, *, label: str, desc: str,
                  shard: int | None = None, accelerator: str = "NvidiaL4X4", internet: bool = True,
                  timeout_s: int = KERNEL_MAX_SECONDS, extra_env: dict[str, str] | None = None) -> tuple[Path, str]:
@@ -546,10 +558,11 @@ def write_kernel(run_id: str, ids: list[str], agent_dir: Path, *, label: str, de
     env_lines = {
         "RUN_ID": run_id, "RUN_DESC": desc, "RUN_LABEL": label,
         "EVAL_TASK_IDS": ",".join(ids), **(extra_env or {}),
-        # Plumbed so a small-card run can trade KV cache for headroom (0.80 leaves only 0.72 GiB
-        # on a 2xT4). Honoured by the kernel only because it reads cfg before its own environment.
-        "GPU_MEMORY_UTILIZATION": os.environ.get("GPU_MEMORY_UTILIZATION", "0.80"),
     }
+    # Forward the utilisation only when the caller set it; run_eval.py defaults it otherwise, and
+    # a value invented here would be one more knob no caller can turn.
+    if os.environ.get("GPU_MEMORY_UTILIZATION"):
+        env_lines["GPU_MEMORY_UTILIZATION"] = os.environ["GPU_MEMORY_UTILIZATION"]
     env_text = "".join(f"{k}={v}\n" for k, v in env_lines.items())
     payload = payload_tar(agent_dir, env_text)
     (build / "kaggle_run.py").write_text(
@@ -655,7 +668,7 @@ def cmd_launch(args: argparse.Namespace) -> int:
         raise SystemExit(f"no agent.yaml in {agent_dir}")
     build, ref = write_kernel(args.run_id, ids, agent_dir, label=args.agent, desc=args.desc,
                               accelerator=args.accelerator, internet=not args.no_internet,
-                              timeout_s=args.timeout, extra_env={"MAX_MODEL_LEN": args.max_model_len})
+                              timeout_s=args.timeout, extra_env=max_model_len_env(args.max_model_len))
     out = kaggle(["kernels", "push", "-p", str(build), "--accelerator", args.accelerator,
                   "--timeout", str(args.timeout)], timeout=900, hint=ACCELERATOR_HINT)
     print(out)
@@ -889,7 +902,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         shard = i if len(parts) > 1 else None
         build, ref = write_kernel(args.run_id, part, (ROOT / args.agent).resolve(), label=args.agent,
                                   desc=args.desc, shard=shard, accelerator=args.accelerator,
-                                  timeout_s=args.timeout, extra_env={"MAX_MODEL_LEN": args.max_model_len})
+                                  timeout_s=args.timeout, extra_env=max_model_len_env(args.max_model_len))
         print(kaggle(["kernels", "push", "-p", str(build), "--accelerator", args.accelerator,
                       "--timeout", str(args.timeout)], timeout=900, hint=ACCELERATOR_HINT), flush=True)
         print(f"shard {i}/{len(parts)} running as {ref} ({len(part)} tasks)", flush=True)
@@ -943,7 +956,9 @@ def main() -> int:
         p.add_argument("--shards", type=int, default=0, help="split into N kernel runs (0 = decide from the budget)")
         p.add_argument("--accelerator", default=os.environ.get("KAGGLE_ACCELERATOR", "NvidiaL4X4"))
         p.add_argument("--timeout", type=int, default=KERNEL_MAX_SECONDS, help="kernel run limit (s, max 43200)")
-        p.add_argument("--max-model-len", dest="max_model_len", default="32768")
+        p.add_argument("--max-model-len", dest="max_model_len", default=None,
+                       help="context length for the served model; omit to let run_eval size it "
+                            "from the card's VRAM ladder (32768 on 4xL4, much less on one T4)")
         # launch and run both end in follow_kernel(stream=...), so the flag has to exist on both,
         # not only on `follow`.
         p.add_argument("--stream", action="store_true", help="also print the kernel log each poll")
