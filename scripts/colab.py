@@ -28,11 +28,13 @@ import sys
 import tarfile
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from eval.agent_tree import find_submission_files, tree_digest  # noqa: E402
 from eval.colab_progress import SESSION, colab_auth, colab_bin, download_progress, scores_dir, snapshot  # noqa: E402
 from eval.colab_pull import already_pulled, pull_results, runs_root  # noqa: E402
 
@@ -124,10 +126,15 @@ def exec_vm(session: str, code: str) -> str:
 
 
 def pack_agent(agent_dir: Path, dest: Path) -> None:
+    """Tar exactly what ships (src/eval/agent_tree.py decides).
+
+    Why: colab.py used to tar the whole directory while `submission.py pack` ships only what the root
+    config references, so a local run could exercise files the Kaggle zip never contains. A variant run
+    still ships only the selected directory's own files.
+    """
     with tarfile.open(dest, "w:gz") as tar:
-        for p in sorted(agent_dir.rglob("*")):
-            if p.is_file() and "variants" not in p.relative_to(agent_dir).parts and p.name != "desktop.ini":
-                tar.add(p, arcname="agent/" + p.relative_to(agent_dir).as_posix())
+        for rel in find_submission_files(agent_dir):
+            tar.add(agent_dir / rel, arcname="agent/" + rel)
 
 
 def kaggle_manifest(ids: list[str], *, skip_embeddings: bool = True) -> list[str]:
@@ -206,6 +213,19 @@ def cmd_launch(args: argparse.Namespace) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         pack_agent(agent_dir, tmp_dir / "agent.tgz")
+        # Record WHICH tree this run measures, before anything is uploaded. Without this, a launcher
+        # started while the working tree changes underneath it (a branch checkout, a commit) leaves no
+        # way to tell afterwards which bytes ran - the ambiguity that cost a verification round on
+        # 2026-09-29. submission.py prints the same digest for the same tree.
+        digest = tree_digest(agent_dir)
+        files = find_submission_files(agent_dir)
+        print(f"agent tree sha256 {digest}  ({len(files)} files: {', '.join(files)})")
+        launch_record = runs_root() / args.run_id / "launch.json"
+        launch_record.parent.mkdir(parents=True, exist_ok=True)
+        launch_record.write_text(
+            json.dumps({"run_id": args.run_id, "agent_dir": str(agent_dir), "tree_sha256": digest,
+                        "files": files, "tasks": len(ids), "created_at": datetime.now().isoformat()},
+                       indent=1) + "\n", encoding="utf-8")
         env_lines = {
             "RUN_ID": args.run_id,
             "RUN_DESC": args.desc,

@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -19,54 +18,17 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from eval.agent_tree import find_submission_files, tree_digest  # noqa: E402
+
 AGENT = ROOT / "agent"
 OUT = ROOT / "submissions" / "submission.zip"
 ENV_FILE = ROOT / ".env"
 COMPETITION = "gemma-4-developer-agent"
-# Fallback files if root agent config is missing
-FILES = ["agent.yaml", "eval_config.yaml", "configs/sampling.yaml", "prompts/system.md"]
 
-
-def find_submission_files(agent_dir: Path) -> list[str]:
-    """Find all files referenced by the root agent config and eval_config."""
-    resolved_agent = agent_dir.resolve()
-    root_cfg = None
-    for name in ("agent.yaml", "agent.yml", "root_agent.yaml", "root_agent.yml"):
-        cand = resolved_agent / name
-        if cand.is_file():
-            root_cfg = cand
-            break
-    if root_cfg is None:
-        return [f for f in FILES if (resolved_agent / f).is_file()]
-
-    collected: set[Path] = set()
-    eval_cfg = resolved_agent / "eval_config.yaml"
-    if eval_cfg.is_file():
-        collected.add(eval_cfg)
-
-    def scan_file(p: Path) -> None:
-        if not p.is_file() or p in collected:
-            return
-        collected.add(p)
-        if p.suffix.lower() not in (".yaml", ".yml"):
-            return
-        try:
-            text = p.read_text(encoding="utf-8")
-        except Exception:
-            return
-        # Match !include directives
-        for m in re.finditer(r"!include\s+([^\s\n\r#]+)", text):
-            inc_path = (p.parent / m.group(1)).resolve()
-            if inc_path.is_file() and inc_path.is_relative_to(resolved_agent):
-                scan_file(inc_path)
-        # Match config_path entries (sub_agents / agent_tool)
-        for m in re.finditer(r"config_path:\s*([^\s\n\r#]+)", text):
-            sub_path = (resolved_agent / m.group(1)).resolve()
-            if sub_path.is_file() and sub_path.is_relative_to(resolved_agent):
-                scan_file(sub_path)
-
-    scan_file(root_cfg)
-    return [p.relative_to(resolved_agent).as_posix() for p in sorted(collected)]
+# find_submission_files() and tree_digest() live in src/eval/agent_tree.py so that this packer,
+# colab.py's packer and the Kaggle runner all ship and hash exactly the same file set.
 
 
 def venv_python() -> str:
@@ -96,6 +58,9 @@ def pack(agent_dir: Path = AGENT) -> None:
         for rel in files_to_pack:
             z.write(agent_dir / rel, rel)
     print(f"Wrote {OUT}")
+    print(f"agent tree sha256 {tree_digest(agent_dir)}")
+    print("  compare with experiments/runs/<run_id>/agent.sha256: identical means the Kaggle run "
+          "measured exactly this tree")
     with zipfile.ZipFile(OUT) as z:
         for info in z.infolist():
             print(f"  {info.file_size:>8}  {info.filename}")
