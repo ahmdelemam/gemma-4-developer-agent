@@ -678,6 +678,19 @@ def kernel_state(ref: str) -> tuple[str, bool, bool]:
     return raw, ended, failed
 
 
+def stream_flag(args: argparse.Namespace) -> bool:
+    """Whether this subcommand asked for kernel-log streaming.
+
+    Every path that follows a kernel (`launch`, `run`, `follow`) ends in
+    `follow_kernel(..., stream=...)`. The flag used to be defined on `follow` only, so `run`
+    raised AttributeError *after* the kernel had been pushed successfully — the eval kept
+    running on Kaggle with nothing watching it and nothing pulled. Read it through one
+    accessor: a subcommand that reaches a kernel without declaring the flag means "no
+    streaming", never a traceback.
+    """
+    return bool(getattr(args, "stream", False))
+
+
 def follow_kernel(ref: str, *, timeout_s: float, stream: bool) -> str:
     """Poll until the kernel run ends. `kaggle kernels logs -f` streams, so a poll is just a status check."""
     t0 = time.time()
@@ -771,7 +784,7 @@ def cmd_follow(args: argparse.Namespace) -> int:
     for i in range(1, n + 1):
         ref = kernel_ref(args.run_id, i if n > 1 else None)
         print(f"--- following {ref}")
-        state = follow_kernel(ref, timeout_s=args.timeout, stream=args.stream)
+        state = follow_kernel(ref, timeout_s=args.timeout, stream=stream_flag(args))
         print(f"{ref}: {state}")
         if args.pull:
             cmd_pull(argparse.Namespace(run_id=args.run_id, shards=None, force=False, probe=False))
@@ -866,7 +879,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(kaggle(["kernels", "push", "-p", str(build), "--accelerator", args.accelerator,
                       "--timeout", str(args.timeout)], timeout=900, hint=ACCELERATOR_HINT), flush=True)
         print(f"shard {i}/{len(parts)} running as {ref} ({len(part)} tasks)", flush=True)
-        state = follow_kernel(ref, timeout_s=args.timeout + 1800, stream=args.stream)
+        state = follow_kernel(ref, timeout_s=args.timeout + 1800, stream=stream_flag(args))
         print(f"{ref}: {state}", flush=True)
         cmd_pull(argparse.Namespace(run_id=args.run_id, shards=len(parts), force=False, probe=False))
         dest = run_dir(args.run_id)
@@ -917,6 +930,9 @@ def main() -> int:
         p.add_argument("--accelerator", default=os.environ.get("KAGGLE_ACCELERATOR", "NvidiaL4X4"))
         p.add_argument("--timeout", type=int, default=KERNEL_MAX_SECONDS, help="kernel run limit (s, max 43200)")
         p.add_argument("--max-model-len", dest="max_model_len", default="32768")
+        # launch and run both end in follow_kernel(stream=...), so the flag has to exist on both,
+        # not only on `follow`.
+        p.add_argument("--stream", action="store_true", help="also print the kernel log each poll")
         p.add_argument("--accelerator-internet", dest="no_internet", action="store_true", help=argparse.SUPPRESS)
         p.set_defaults(func=fn)
 
