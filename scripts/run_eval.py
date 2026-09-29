@@ -473,6 +473,30 @@ def main() -> int:
         return 1
 
 
+def _save_server_log(server, run_dirs: list[Path], tail_lines: int = 40) -> None:
+    """Copy the model server's own log next to the run, and echo its tail to stdout.
+
+    `VllmServer` writes the server's stdout/stderr to a temp file (`server.log_path`), so a server that
+    becomes ready and then dies leaves *nothing* in the kernel log: two Kaggle runs were spent guessing
+    why every task failed with "Connection refused" while the answer sat in /tmp on the VM. Copying it
+    into the run directory (and echoing the tail) makes every future infra failure self-diagnosing.
+    """
+    path = getattr(server, "log_path", None)
+    if not path or not Path(path).is_file():
+        return
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return
+    for d in run_dirs:
+        try:
+            (d / "model_server.log").write_text(text, encoding="utf-8")
+        except Exception:
+            pass
+    print(f"MODEL_SERVER_LOG {path} ({len(text)} bytes), tail:\n" +
+          "\n".join(text.splitlines()[-tail_lines:]), flush=True)
+
+
 def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, weights: str, gpu_line: str) -> int:
     import asyncio
 
@@ -781,6 +805,7 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
         write_json(d / "manifest.json", manifest)
     n = max(len(tasks), 1)
     print(f"RESOLUTION {resolution} ({resolved / n:.2%})  beat_0.13={resolved / n > 0.13}")
+    _save_server_log(server, run_dirs)
     if os.environ.get("KEEP_VLLM_ALIVE", "1") != "1":
         try:
             server.stop()
