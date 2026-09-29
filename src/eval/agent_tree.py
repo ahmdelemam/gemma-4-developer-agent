@@ -21,7 +21,14 @@ ALLOWED = (".yaml", ".yml", ".md", ".txt", ".py", ".json", ".safetensors")
 
 def is_packed(agent_dir: Path, path: Path) -> bool:
     rel = path.relative_to(agent_dir)
-    return path.is_file() and "variants" not in rel.parts and path.name != "desktop.ini"
+    if "variants" in rel.parts or "__pycache__" in rel.parts:
+        return False
+    if path.name in ("desktop.ini", ".DS_Store"):
+        return False
+    # Only suffixes the host accepts can ship (HARNESS_README 2.4). A stray .DS_Store, a .pyc or an
+    # editor backup must not change the identity of an otherwise identical tree: two runs of the same
+    # bytes have to hash the same, or "did this run measure what we submitted" becomes unanswerable.
+    return path.is_file() and path.suffix.lower() in ALLOWED
 
 
 def tree_digest(agent_dir: Path) -> str:
@@ -57,15 +64,40 @@ def find_submission_files(agent_dir: Path) -> list[str]:
         collected.add(eval_cfg)
 
     def add_skill_dirs(text: str) -> None:
-        """`skills:` is a YAML list of directories; every file inside one is part of the submission."""
-        for m in re.finditer(r"(?m)^\s*skills:\s*(.*(?:\n[ \t]+-.*)*)", text):
-            block = m.group(1)
-            for name in re.findall(r"-\s*([^\s\n\r#\]]+)", block):
-                skill_dir = (resolved / name.strip("'\"")).resolve()
-                if skill_dir.is_dir() and skill_dir.is_relative_to(resolved):
-                    for f in sorted(skill_dir.rglob("*")):
-                        if f.is_file() and f.suffix.lower() in ALLOWED:
-                            collected.add(f)
+        """`skills:` is a YAML list of directories; every accepted file inside one is part of the submission.
+
+        Parsed as YAML rather than by regex: the inline form `skills: [skills/demo]` and block lists with
+        interleaved comments were both silently dropped (a skill directory that never ships while the
+        agent still advertises it), and `!include` tags elsewhere in the file must not abort the parse.
+        A malformed config falls back to the textual scan instead of shipping nothing.
+        """
+        names: list[str] = []
+        try:
+            import yaml
+
+            class _Loader(yaml.SafeLoader):
+                pass
+
+            _Loader.add_multi_constructor(
+                "", lambda loader, tag, node: loader.construct_scalar(node)
+                if isinstance(node, yaml.ScalarNode) else None)
+            doc = yaml.load(text, Loader=_Loader)  # noqa: S506 - SafeLoader subclass, !include only
+            raw = doc.get("skills") if isinstance(doc, dict) else None
+            if isinstance(raw, list):
+                names = [str(x) for x in raw if x is not None]
+            elif isinstance(raw, str):
+                names = [raw]
+        except Exception:
+            names = []
+        if not names:
+            for m in re.finditer(r"(?m)^\s*skills:\s*(.*(?:\n[ \t]+-.*)*)", text):
+                names += [x.strip("'\"") for x in re.findall(r"-\s*([^\s\n\r#\]]+)", m.group(1))]
+        for name in names:
+            skill_dir = (resolved / name.strip("'\"")).resolve()
+            if skill_dir.is_dir() and skill_dir.is_relative_to(resolved):
+                for f in sorted(skill_dir.rglob("*")):
+                    if f.is_file() and f.suffix.lower() in ALLOWED:
+                        collected.add(f)
 
     def scan_file(p: Path) -> None:
         if not p.is_file() or p in collected:
