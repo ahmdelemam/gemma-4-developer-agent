@@ -1,6 +1,12 @@
-# Kaggle runs ~116 hidden tasks sequentially inside a 12 h cap (~6.2 min per task).
+# Kaggle runs the hidden set sequentially inside a 12 h cap, sandbox setup included.
+# 5 min/task keeps 129 tasks + ~25 min setup under it (worst case ~11.2 h); at 6 min the worst
+# case was 13.3 h, so the tail of the queue could get no time at all.
 evaluation:
-  timeout_seconds: 120
-  max_tool_calls: 40
-  max_time_minutes: 6
+  # NOT only the agent's per-command timeout: the harness maps this onto
+  # harness.command_timeout_seconds, which swegemma/harness/verification.py also uses to time the
+  # Phase-2 grading pytest for the whole target test file. Below 300 a slow test file is graded
+  # FAIL whatever the patch is, and src/eval/validate_bundle.py refuses to pack it.
+  timeout_seconds: 300
+  max_tool_calls: 50
+  max_time_minutes: 5
   max_turns: 60
