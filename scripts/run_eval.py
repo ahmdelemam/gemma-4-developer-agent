@@ -854,7 +854,7 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
             write_json(d / "tasks" / f"{task.instance_id}.json", bundle)
             write_json(d / "manifest.json", manifest)
 
-        progress["tasks"].append({k: summary[k] for k in ("instance_id", "resolved", "tool_calls", "patch_length", "error")})
+        progress["tasks"].append({k: summary[k] for k in ("instance_id", "resolved", "tool_calls", "llm_calls", "patch_length", "error")})
         progress["resolved_so_far"] = resolved
         write_progress(results, progress)
         detailed_report.append({**summary, "patch": patch, "test_output": test_out})
