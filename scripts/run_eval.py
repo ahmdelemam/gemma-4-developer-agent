@@ -497,6 +497,42 @@ def _save_server_log(server, run_dirs: list[Path], tail_lines: int = 40) -> None
           "\n".join(text.splitlines()[-tail_lines:]), flush=True)
 
 
+def _install_task_shims() -> None:
+    """Give task sandboxes the package versions their snapshots expect, without touching this process.
+
+    In subprocess mode the harness never installs task dependencies (`container_setup` returns early for
+    SandboxManager/SubprocessSandbox), so every task imports the VM's packages through the host
+    site-packages `.pth` the sandbox venv writes. Our own vLLM stack pulls `starlette>=1`, and older
+    fastapi snapshots call `Router(on_startup=...)`, which starlette 1.x removed - the task then crashes
+    on import no matter what the agent writes (issue #3: fastapi scored 0/15 locally).
+
+    Installed with `--target` into their own directory and exposed through `PYTHONPATH`, which precedes
+    site-packages in the sandbox subprocesses started after this point. The vLLM server is already
+    running with its own environment, so it is unaffected; this process is unaffected too (PYTHONPATH is
+    read at interpreter startup). Best-effort by design: an offline VM must not fail a run.
+    """
+    if os.environ.get("GEMMA_TASK_SHIMS", "1") != "1":
+        return
+    shim_dir = Path(os.environ.get("GEMMA_TASK_SHIM_DIR", "/content/task-deps"))
+    marker = shim_dir / ".installed"
+    pkgs = ["starlette<1", "inline-snapshot", "dirty-equals"]
+    try:
+        shim_dir.mkdir(parents=True, exist_ok=True)
+        if not marker.is_file():
+            cmd = [sys.executable, "-m", "pip", "install", "--quiet", "--target", str(shim_dir), *pkgs]
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            if res.returncode != 0:
+                print(f"TASK_SHIMS skipped ({res.returncode}): {res.stderr.strip()[-300:]}", flush=True)
+                return
+            marker.write_text("ok\n", encoding="utf-8")
+        os.environ["PYTHONPATH"] = os.pathsep.join(
+            p for p in (str(shim_dir), os.environ.get("PYTHONPATH", "")) if p)
+        print(f"TASK_SHIMS {shim_dir} on PYTHONPATH (starlette pinned below 1 for old snapshots)",
+              flush=True)
+    except Exception as exc:  # never let a convenience step end a run
+        print(f"TASK_SHIMS failed: {type(exc).__name__}: {exc}", flush=True)
+
+
 def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, weights: str, gpu_line: str) -> int:
     import asyncio
 
@@ -577,6 +613,7 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
         print("vLLM already running on port 8000; connecting to existing instance", flush=True)
     progress["message"] = "vllm_ready"
     write_progress(results, progress)
+    _install_task_shims()
     models = server.create_model_registry(
         aliases=["gemma-4-31b-it-qat-w4a16-ct"],
         model_prefix="openai/",
