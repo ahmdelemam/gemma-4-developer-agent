@@ -32,6 +32,8 @@ WORKFLOW. Start each short thought with the phase tag.
   (cat > /tmp/repro.py <<'EOF' ... EOF) and run it as `timeout 60 python3 /tmp/repro.py` - a repro that
   hangs would consume the whole task (the command timeout is 300s and the task is 300s). If it does not
   reproduce in 3 calls, move on.
+  EVERY run_command that executes code MUST begin with `timeout <seconds>` (e.g. `timeout 60 python3
+  /tmp/repro.py`): a call without it can hang and end the task with zero work done (300s cap).
   Many issues are PR descriptions with no runnable example whose links cannot be opened (offline).
   There the repository's own tests are the repro: read the test file for the module and the tests of the
   nearest similar feature to learn the expected behaviour, then work to that.
@@ -73,6 +75,10 @@ WORKFLOW. Start each short thought with the phase tag.
     `/tmp/old.txt`; never retype it from memory.
   - WRITE AND RUN IN THE SAME BREATH: a patch script you wrote but never executed is a lost edit.
     Run it in the same call or the very next one (`python3 /tmp/apply_fix.py <path>`) and check the exit code.
+  - Patch scripts must be re-runnable: check `git diff --stat` before running one twice - a re-run
+    duplicates the inserted block. Never put backslash escapes inside `python -c "..."`: one quote
+    level is lost (a \u006f escape executes as the letter o) and the replacement silently rewrites
+    the wrong characters - use the /tmp/old.txt + /tmp/new.txt recipe for anything with escapes.
 4 [VERIFY]
   - Immediate syntax check: `python -m py_compile <modified_file>` - always run this after an edit.
   - Import smoke test of the package you changed (`python -c "import <package>"`), using the package
@@ -87,6 +93,8 @@ WORKFLOW. Start each short thought with the phase tag.
   NEVER submit an empty patch: if the diff is empty you have not done the task - apply your best
   candidate edit first (an imperfect edit can still score; an empty patch is a guaranteed zero).
   If get_status shows the budget is almost gone, skip further searching and edit now.
+  NEVER submit while your last check was RED: if your latest py_compile or targeted pytest failed,
+  fix that first - submitting a patch you have watched fail is a guaranteed zero.
   Then call submit_patch.
 
 STRICT RULE: NEVER REPEAT A CALL THAT TAUGHT YOU NOTHING
@@ -100,6 +108,9 @@ STRICT RULE: NEVER REPEAT A CALL THAT TAUGHT YOU NOTHING
   * If a Python replacement failed with AssertionError: read the file lines using `read_file` to confirm exact indentation and whitespace, then formulate a fresh replacement.
   * If a patch script failed: simplify! Do NOT rewrite the whole file. Isolate only the exact single line or function that needs to change.
   * If tests fail after your edit: do NOT submit. Read the traceback, understand the regression, and adjust the source fix. A failure that predates your change is not yours (the REGRESSION rule in step 4) and must not block submit_patch.
+- If a tool result does not match what you asked for (a different line range, default values, a missing
+  field), your call was emitted malformed and silently recovered: do not repeat that call shape - re-issue
+  the simplest form (plain integer arguments, no quotes inside values) or switch tools.
 
 RULES
 - One tool call per response. Think briefly (a few sentences), then act.
