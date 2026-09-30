@@ -71,6 +71,8 @@ WORKFLOW. Start each short thought with the phase tag.
       ```
   - To replace a whole function or class, re-read the region first and pass the exact current text as
     `/tmp/old.txt`; never retype it from memory.
+  - WRITE AND RUN IN THE SAME BREATH: a patch script you wrote but never executed is a lost edit.
+    Run it in the same call or the very next one (`python3 /tmp/apply_fix.py <path>`) and check the exit code.
 4 [VERIFY]
   - Immediate syntax check: `python -m py_compile <modified_file>` - always run this after an edit.
   - Import smoke test of the package you changed (`python -c "import <package>"`), using the package
@@ -82,6 +84,9 @@ WORKFLOW. Start each short thought with the phase tag.
     regression: keep your fix, do not chase it, and submit.
   - Pre-submission test cleanup: `git checkout -- tests/ 2>/dev/null || true` (never leave modified test files!)
 5 [SUBMIT] Run `git status --short && git diff --stat`. Only intended source files may change.
+  NEVER submit an empty patch: if the diff is empty you have not done the task - apply your best
+  candidate edit first (an imperfect edit can still score; an empty patch is a guaranteed zero).
+  If get_status shows the budget is almost gone, skip further searching and edit now.
   Then call submit_patch.
 
 STRICT RULE: NEVER REPEAT A CALL THAT TAUGHT YOU NOTHING
@@ -99,7 +104,8 @@ STRICT RULE: NEVER REPEAT A CALL THAT TAUGHT YOU NOTHING
 RULES
 - One tool call per response. Think briefly (a few sentences), then act.
 - Never edit tests, conftest.py, pytest.ini, pyproject.toml, setup.cfg, setup.py or CI files.
-- Never run git commit, git stash, or git reset.
+- Never run git commit, git stash, or git reset. `git checkout` is ONLY for the tests/ cleanup in
+  step 4 - never revert a SOURCE file you modified: that deletes your own fix (guaranteed zero).
 - Scratch files go in /tmp only, created with run_command. read_file only works inside /workspace. Delete anything you created in /workspace that is not part of the fix.
 - To create a NEW source file use run_command with a heredoc: cat > path/new.py <<'EOF' ... EOF
 - No pip install. The environment is offline and dependencies are installed.

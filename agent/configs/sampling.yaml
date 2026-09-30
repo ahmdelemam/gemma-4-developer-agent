@@ -2,14 +2,15 @@ temperature: 0.2
 top_p: 0.95
 top_k: 40
 max_output_tokens: 8192
-# presence_penalty is deliberately NOT set for this submission. vLLM counts PROMPT tokens in the
-# penalty, and Gemma's tool-call markers appear throughout the tool schemas that sit in every request,
-# so a penalty strong enough to break the repeat loops (0.2) may also suppress tool emission - a
-# catastrophic, silent failure mode whose downside is a 0.00 run. It was added to attack the loop
-# bucket (26/48 tasks with identical-call streaks in v5), but nothing has measured it yet: the two
-# runs that carried it (v7_rich48_t4, v8_rich48_full) never reached the model at all (0 tokens, server
-# dead from the start), so the A/B is still open. Re-add it only with a run that shows tool calls and
-# edits, then compare loops and edits against the same tree without it.
+# THE LOOP BREAKER, enabled for the A/B that #39 held. The "without" baseline now exists:
+# v15_rich48_final_colab shows tool calls, edits and edits-ok, and the identical-call loops survive
+# the prompt rules untouched (streaks of 15, 16, 20, 26, 33 and 39 on the frozen tree; every digest
+# reports nudges 0 - the prompt-level anti-repeat / HARD FLOOR text does not hold). 0.2 is the low
+# end of the range the design report cites (levers.md: presence_penalty 0.2-0.5, A).
+# WATCH the side effect when reading the next run: vLLM counts PROMPT tokens in the penalty, so if
+# tool emission is suppressed the first tell is no-tool turns up and mean tool calls down in the
+# first ~8 tasks - abort the run if so; a suppressed-tool variant is a catastrophic 0.00 mode.
+presence_penalty: 0.2
 thinking_config:
   # Host schema wants an int >= 1 when the key is present (omitting it defaults to 4096, but
   # src/eval/validate_bundle.py rejects a missing value and the 0.00 LB was thinking_budget: 0).
