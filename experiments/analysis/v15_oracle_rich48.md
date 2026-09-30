@@ -4,7 +4,7 @@ Method: for every rich task, `snapshot + gold patch + test patch` graded in the 
 (`src/eval/oracle_pytest.py --docker <id>`, image `gemma-oracle:local`, Pygments 2.20.0 = the Kaggle
 wheelhouse's version). A task whose **gold** patch still fails is unwinnable for any agent patch in this
 sandbox (and on Kaggle, whose wheelhouse ships the same Pygments 2.20/2.21). Raw data:
-`~/.hermes/cache/scratch/oracle_rich48.jsonl` (48 records).
+`experiments/analysis/v15_oracle_rich48.jsonl` (48 records; rerun cost ~13 min on Colima).
 
 ## Unwinnable (gold patch still fails) — 5 of 48
 
