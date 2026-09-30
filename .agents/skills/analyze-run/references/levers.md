@@ -64,13 +64,40 @@ the run you are analyzing (runs change, and earlier analyses had errors that lat
 - **v1_dev30, loop behaviour.** Temperature 0.2 with thinking off: 22/1000 responses contained any text, and those were all final summaries.
   - The prompt's "get_status at call 10/20" checkpoints never fired in any task. get_status only ever ran just before submit.
   - Malformed calls consume turns, not tool calls, so these tasks end on `max_turns`.
+- **v15 (2026-09-30), tree fb3fc7f7, 48 rich, 11/48 - decoding and edit forensics.** Priors that changed:
+  - **vLLM penalties are prompt-blind.** vLLM 0.19.1's `apply_penalties`
+    (`model_executor/layers/utils.py` lines 87-88) applies `presence_penalty`/`frequency_penalty` only
+    to tokens of the *current* completion. A repeated call lives in the prompt, so **no penalty breaks
+    cross-turn loops**; penalties only damp repetition *inside* one completion (runaways). The earlier
+    "vLLM counts PROMPT tokens in the penalty" note (and the tool-suppression fear built on it) was wrong.
+  - **Loops are a decoding fixed point, not a compaction artifact.** 14 of 17 streaks >=10 began before
+    any compaction; temperature 0.2 with thinking off makes an uninformative (call, result) pair - an
+    empty grep, a defaulted read - repeat itself (14 of 48 v15 tasks had a streak >=15).
+  - **Thinking has never been measured.** `include_thoughts: false` in every run (the scorer's default
+    is on); only ~129 of 2,059 v15 responses contain any text - so prompt rules that assume visible
+    reasoning or a visible call count ("get_status at 10 and 20", "HARD FLOOR by call 30") can never
+    fire. Put budget rules on events the model can observe (an edit landed, a repro passed).
+  - **read_file's malformed shape is silent.** An integer arg after a string arg gets a stray quote in
+    its key (`"start_line\"": 151`); the harness drops the unknown key and returns lines 1-150 - a
+    plausible result with no error, so the same shape repeats (v15: 70/465 read_file vs 8/1413
+    run_command). Prefer `nl -ba f | sed -n 'a,bp'` for ranged reads.
+  - **Runaways:** 4 of 48 completions at 8,072-8,192 tokens (~160-180 s at ~48 tokens/s on the A100).
+    Largest useful completion: 2,364 tokens; resolved tasks stayed <=977; `max_output_tokens` was 8,192.
+  - **Every edit is a shell script** (`python3 /tmp/apply_fix.py` with the target path hardcoded in the
+    script, or heredoc `cat >`). digest.py now detects these (`edit_attempts`, `first_edit_call`; issue
+    #25) - before, those metrics read 0 because only `edit_file` was counted. First edit in 27/48 tasks;
+    the no-commit set never attempted one.
+  - **Measurement, not agent:** rich `tests/test_syntax.py` and `tests/test_markdown.py` snapshots (plus
+    `test_input_password`, which needs a tty) fail on the sandbox's Pygments >= 2.20 for ANY patch - 5
+    of 48 tasks are unwinnable here and on Kaggle (the wheelhouse ships Pygments 2.20/2.21).
+    `test_exit_code == 124` on rich_3772/4006 is the grader's pytest hitting its own 300 s cap, not agent time.
 
 ## Known issues → symptoms in digests → candidate fixes
 
 | Issue | Digest symptom | Candidate fixes (lever, evidence) |
 |---|---|---|
 | Tool-call args mangled (model output and/or gemma4 parser — unconfirmed; strings containing `"`, `,`, `:`, backticks, regex chars get split into bogus keys, or later args get glued into `filepath`) (G§3 #4–5, S code-level on other checkpoints) | `malformed-args`, `raw args` with keys like `".?/;"`, `filepath` containing `", start_line:`; ADK error "mandatory input parameters are not present"; identical-call streaks | Detect-and-switch rule: after one failed call, edit via `run_command` with a Python script that reads the file and does `str.replace` from a heredoc (PROMPT/SCAF); an in-sandbox `apply_edit.py` skill taking a file of old/new blocks (SCAF); smaller `old_string` anchors that avoid special chars (PROMPT); LoRA on canonical tool-call format (FT). Measure: `malformed_calls` → 0. |
-| Repetition / identical-call loops (G§3 #1–3, M) | `identical-call streak`, `repeat#N` flags | Rule "never resend a call that just failed; change it" + a mechanism (different tool); `presence_penalty` 0.2–0.5 (A); temperature change; FT on short, non-repeating trajectories. |
+| Repetition / identical-call loops (G§3 #1–3, M) | `identical-call streak`, `repeat#N` flags | Rule "never resend a call that just failed; change it" + a mechanism (different tool); `presence_penalty` 0.2–0.5 (A; intra-completion only - it cannot break cross-turn loops, see the v15 note); temperature change; FT on short, non-repeating trajectories. |
 | Overthinking / slow turns (D§1 #5, S) | high `llm_s`, long thoughts, length stops | Short-thought rule, lower `max_output_tokens`, thinking off/capped. With thinking off, look for the opposite: no plan, acting blindly. |
 | Localization misses (D§1 #3, S: wrong file is the costliest error) | `gold-file-never-opened`, late `first seen`, `wrong-file` | Ranked search skill (BM25 + identifiers), AST outline skill, "list top-3 candidate locations" rule, localizer sub-agent (D§3.2). |
 | Late first edit / budget burn on exploration | `late-first-edit`, `budget-exhausted-before-edit`, high `search`/`read_file` counts | Budget checkpoints via `get_status`, cap exploration calls, summarized search output. |
