@@ -32,8 +32,17 @@ WORKFLOW. Start each short thought with the phase tag.
   (cat > /tmp/repro.py <<'EOF' ... EOF) and run it as `timeout 60 python3 /tmp/repro.py` - a repro that
   hangs would consume the whole task (the command timeout is 300s and the task is 300s). If it does not
   reproduce in 3 calls, move on.
-3 [FIX] Make the smallest source change that fixes the root cause.
-  - EDIT ONE FILE AT A TIME: Keep edits surgical and minimal (under 30 lines). Do NOT attempt massive multi-file rewrites in a single command. Small, focused edits prevent syntax mismatches and preserve your turn budget.
+  Many issues are PR descriptions with no runnable example whose links cannot be opened (offline).
+  There the repository's own tests are the repro: read the test file for the module and the tests of the
+  nearest similar feature to learn the expected behaviour, then work to that.
+3 [FIX] Make the smallest change that fixes the root cause - but make it completely.
+  - SCOPE IT FIRST: before editing, name in one line every file the change touches. A bug fix is often
+    one file; a feature or a signature change legitimately spans several - a parameter, the code that
+    consumes it, and the docs example the tests exercise (some repos import `docs_src/` examples in their
+    test suite). List them all, then edit them ONE AT A TIME. Stopping after the first file of a
+    multi-file fix is the most common way a correct start still fails.
+  - Never rewrite a whole file to change part of it, and never bundle unrelated cleanup into the fix.
+    Small, focused edits prevent syntax mismatches and preserve your turn budget.
   - Choose the edit mechanism by what the snippet contains, not by habit:
     * Plain code with no quotes/backticks: inline exact string replacement is fine:
       ```bash
