@@ -69,11 +69,13 @@ def prepare_workspace(instance_id: str, dest: Path) -> tuple[Path, list[str]]:
 def docker_pytest(ws: Path, targets: list[str]) -> int:
     inner = (
         "pip install -q --no-index --find-links=/wheels pytest urllib3 charset_normalizer certifi idna "
-        "; pip install -q --no-index --find-links=/wheels pygments==2.20.0 pydantic==2.13.4 'starlette==0.45.3' anyio typing_extensions annotated_types sniffio || true "
+        "; pip install -q --no-index --find-links=/wheels pygments==2.20.0 pydantic==2.13.4 'starlette==0.45.3' anyio typing_extensions annotated_types sniffio markdown_it_py mdurl || true "
         "&& PYTHONPATH=/workspace:/workspace/src python -m pytest -q --tb=line "
         "-p no:cacheprovider -W ignore::DeprecationWarning "
         f"{' '.join(targets) if targets else 'tests'}"
     )
+    # markdown_it_py + mdurl: rich's test_markdown.py needs them for collection (the gold run of
+    # rich_3130 errored on ModuleNotFoundError without them); both ship in data/wheels.
     cmd = [
         "docker", "run", "--rm", "--platform", "linux/amd64",
         "-v", f"{ws.resolve()}:/workspace",
