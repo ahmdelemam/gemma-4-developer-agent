@@ -97,6 +97,16 @@ the run you are analyzing (runs change, and earlier analyses had errors that lat
     The digest's `measurement:pygments` label cannot see the gold patch - treat it as a heuristic;
     this list is the authority. `test_exit_code == 124` on rich_3772/4006 is the grader's pytest
     hitting its own 300 s cap, not agent time.
+- **v18 (2026-09-30), prompt v6 + cap 2048, 21-task half set (11 guard + 10 no-commit).** First run of the
+  v15-fix prompt: every mechanical target moved - zero-count ranked searches 18->0, malformed 78->3,
+  runaways 4->0, hung 2->0, no-commit empties 10->6 with 4 patches landed (was 0), first-edit median
+  22 - but resolves did not: no-commit 0/10, guard 10/11 (rich_3777 lost to a 14-call identical
+  streak), 10/21 vs 11/21 on the same tasks. The residual no-commit failures are loop-to-cap (5 tasks
+  empty-submit at the 50-tool cap), first-file-only incomplete fixes (3180, 3934) and wrong fixes
+  (3470; 3472 is oracle-unwinnable). So at temperature 0.2 the identical-call loop is the binding
+  constraint and prompt text does not reach it - the F2 (temp 0.7/top_k 64) and F3 (thinking) arms are
+  the next measured levers; when the model does edit, edits land (29 attempts, 3 malformed,
+  0 edit-tool failures). Details: `experiments/analysis/v18_half21_promptv6.md`.
 
 ## Known issues → symptoms in digests → candidate fixes
 
