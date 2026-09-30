@@ -14,6 +14,10 @@ failed; it prepares evidence and rule-based labels that the analyst confirms or 
 <run> is a run id (looked up like the score page does) or a path to a run dir.
 Source of truth is `llm_calls` (raw requests/responses), not `trace.entries`: calls that fail
 argument validation inside ADK never reach the trace, so the trace under-counts them.
+
+It also reports the fix-plan metrics (M1) - workspace edits made via run_command, runaway
+completions, hung calls, zero-count ranked searches and no-bug conclusions - the numbers the v15
+root-cause fixes (plan: v15_failure_root-cause_fixes) are validated against.
 """
 from __future__ import annotations
 
@@ -65,6 +69,32 @@ ENV_SIGNATURES = [
 ]
 MANGLED_VALUE_RE = re.compile(r'<\|"\|>|["`]\s*,\s*[a-z_]+\s*:|^[a-z_]+\s*:\s*$|\\",|`$')
 FORBIDDEN_RE = re.compile(r"(^|/)(conftest\.py|pytest\.ini|pyproject\.toml|setup\.cfg|setup\.py|tox\.ini)$|^\.github/")
+
+# Tests that fail on the sandbox's dependency versions, not on any correct patch: Pygments >= 2.20
+# renders different ANSI styles, so rich's syntax/markdown snapshots fail for any patch, and
+# test_input_password needs a tty (v15 census + gold-patch oracle, issue #11). `measurement:pygments`
+# = target_failed is empty and every failing test is in this set.
+PYGMENTS_TESTS = {
+    "test_blank_lines", "test_option_no_wrap", "test_python_render", "test_python_render_indent_guides",
+    "test_python_render_simple", "test_python_render_simple_indent_guides",
+    "test_python_render_simple_passing_lexer_instance", "test_syntax_highlight_ranges",
+    "test_inline_code", "test_markdown_render", "test_partial_table", "test_table_with_empty_cells",
+    "test_input_password",
+}
+# "no bug / already works" conclusions in a task's final text (v15: 8+ of the 21 empty patches).
+NO_BUG_RE = re.compile(
+    r"already\b[^.]{0,50}\b(implemented|fixed|exists?|works?|handles?|produces?|supports?|correct|present|done)"
+    r"|(works|working|behaves?|functions?)\s+as\s+(intended|expected|designed)"
+    r"|functioning as (intended|expected)"
+    r"|no (clear |specific |concrete |actual |real )?(bug|failure|failing|issue|problem)"
+    r"|not (a |the )?bug|not reproducible|cannot reproduce|can't reproduce"
+    r"|(unable|could not|did not|failed) to (find|identify|reproduce|locate)[^.]{0,60}(bug|failure|failing|issue|reproduc)"
+    r"|no changes? (were|was) made"
+    r"|appears? to be (correct|working|fine|functioning)"
+    r"|did not (reproduce|show a clear failure)",
+    re.I)
+HUNG_SECONDS = 250
+SCRATCH_PATH_RE = re.compile(r"^/tmp/|^/dev/|^/workspace/tmp/")
 
 
 # --------------------------------------------------------------------------- loading
@@ -165,6 +195,61 @@ def classify_command(cmd: str) -> str:
     if re.search(r"^\s*(rm|mv|cp|mkdir)\b", c):
         return "fs"
     return "other"
+
+
+def _looks_like_path(p: str) -> bool:
+    return bool(re.fullmatch(r"[\w./-]+", p or "")) and ("/" in p or "." in p)
+
+
+def _non_scratch_path(p: str) -> bool:
+    p = (p or "").strip().strip("'\"")
+    return _looks_like_path(p) and not SCRATCH_PATH_RE.match(p) and p != "/dev/null"
+
+
+def shell_edit_kind(cmd: str) -> str:
+    """The workspace edit a run_command performs ("" when it only reads or writes scratch files).
+
+    v15: every edit went through run_command, so without this `first_edit_call`, `edits` and every
+    edit-budget metric read as zero (issue #25).
+    """
+    c = cmd or ""
+    if re.search(r"\bsed\b[^\n|;&]*\s-i\b", c):
+        return "sed -i"
+    if re.search(r"\bpatch\b[^\n|;&]*\s-p\d*\b", c):
+        return "patch -p"
+    for mm in re.finditer(r"\b(?:cat|tee)\s+>+\s*(\S+)\s*<<", c):
+        if _non_scratch_path(mm.group(1)):
+            return "heredoc > file"
+    if "write_text(" in c or re.search(r"open\(\s*['\"][^'\"]+['\"]\s*,\s*['\"]w", c):
+        for pp in re.findall(r"[\"\']([\w./-]+\.[A-Za-z]\w*)[\"\']", c):
+            if _non_scratch_path(pp):
+                return "python write_text"
+    m = re.search(r"python3?\s+(/tmp/\S+\.py)\s+(\S+)", c)
+    if m and _non_scratch_path(m.group(2)) and not m.group(2).endswith(".txt"):
+        return "patch script"
+    return ""
+
+
+def only_zero_counts(text: str) -> bool:
+    """A ranked grep whose whole output is ':0' lines: a miss that printed as a result."""
+    text = re.sub(r"…\[\+\d+ chars\]$", "", (text or "").strip())
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    return bool(lines) and all(l.endswith(":0") for l in lines)
+
+
+def gold_created_files(patch: str) -> set[str]:
+    """Files a gold patch creates: `--- /dev/null` pairs, or `@@ -0,0` hunks on a plain a/b pair."""
+    out: set[str] = set()
+    prev, cur = "", None
+    for line in (patch or "").splitlines():
+        if line.startswith("+++ b/"):
+            cur = line[6:].strip()
+            if prev.startswith("--- /dev/null"):
+                out.add(cur)
+        elif line.startswith("@@ -0,0 ") and cur:
+            out.add(cur)
+        prev = line
+    return out
 
 
 def action_summary(name: str, args: object) -> str:
@@ -323,13 +408,19 @@ def build_steps(bundle: dict, declared: set[str]) -> tuple[list[dict], list[dict
                 status, short = "no-result", "(no tool result recorded: budget/time ended the task)"
             if status in ("error", "adk-error"):
                 flags.append("tool-error")
+            ekind, exit_code = "", None
             if name == "run_command" and isinstance(args, dict):
-                kind = classify_command(str(args.get("command", "")))
+                cmd_str = str(args.get("command", ""))
+                kind = classify_command(cmd_str)
+                exit_code = parsed.get("exit_code") if isinstance(parsed, dict) else None
+                ekind = shell_edit_kind(cmd_str)
+                if ekind:
+                    flags.append("workspace-edit")
                 if parsed.get("exit_code") in (124, 137) or "timed out" in short.lower():
                     flags.append("timeout")
                 if kind == "pip-install":
                     flags.append("forbidden-cmd")
-                if re.search(r"git\s+(commit|stash|reset|checkout)", str(args.get("command", ""))):
+                if re.search(r"git\s+(commit|stash|reset|checkout)", cmd_str):
                     flags.append("forbidden-git")
             else:
                 kind = name
@@ -340,6 +431,7 @@ def build_steps(bundle: dict, declared: set[str]) -> tuple[list[dict], list[dict
             steps.append({
                 **base, "tool": name, "kind": kind, "args": args, "action": action_summary(name, args),
                 "status": status, "result": short, "flags": flags, "result_full": clip(full, 20000), "shape": shape,
+                "edit_kind": ekind, "exit": exit_code,
                 "missing_args": sorted(missing), "extra_args": sorted(extra)[:6],
                 "raw_args": clip(raw_args, 600) if "malformed-args" in flags else "",
             })
@@ -401,6 +493,12 @@ def analyze(bundle: dict, manifest: dict) -> dict:
     gold_files = [f for f in patch_files(gold)]
     agent_files = patch_files(agent_patch)
     tests = parse_tests(r.get("test_output") or "", task.get("test_patch") or "")
+    created = gold_created_files(gold)
+    if created and tests["missing_modules"]:
+        # A module the fix is supposed to create is not an environment problem (rich_3930).
+        tests["missing_modules"] = [m for m in tests["missing_modules"]
+                                    if not any(pth in created for pth in
+                                               (m.replace(".", "/") + ".py", m.replace(".", "/") + "/__init__.py"))]
     err = (r.get("error") or s.get("error") or "")
     tool_steps = [x for x in steps if x["tool"]]
     valid_steps = [x for x in tool_steps if "malformed-args" not in x["flags"]]
@@ -426,8 +524,12 @@ def analyze(bundle: dict, manifest: dict) -> dict:
 
     edits = [x for x in tool_steps if x["tool"] == "edit_file"]
     ok_edits = [x for x in edits if x["status"] == "ok"]
-    first_edit = next((x["call"] for x in tool_steps if x["tool"] == "edit_file"), None)
-    last_ok_edit = max((x["call"] for x in ok_edits), default=None)
+    shell_edits = [x for x in tool_steps if "workspace-edit" in x["flags"]]
+    edit_attempt_steps = [x for x in tool_steps if x["tool"] == "edit_file" or "workspace-edit" in x["flags"]]
+    first_edit = min((x["call"] for x in edit_attempt_steps), default=None)
+    first_shell_edit = min((x["call"] for x in shell_edits), default=None)
+    last_ok_edit = max(([x["call"] for x in ok_edits] + [x["call"] for x in shell_edits if x.get("exit") == 0]),
+                       default=None)
     tests_run = [x for x in tool_steps if x.get("kind") == "test"]
     tests_after_edit = [x for x in tests_run if last_ok_edit is not None and x["call"] > last_ok_edit]
     malformed = [x for x in tool_steps if "malformed-args" in x["flags"]]
@@ -447,6 +549,26 @@ def analyze(bundle: dict, manifest: dict) -> dict:
         cur = cur + 1 if k == prev else 1
         prev = k
         streak = max(streak, cur)
+    # --- fix-plan metrics (M1) ---
+    sampling = (manifest.get("config") or {}).get("configs/sampling.yaml", "")
+    cap_m = re.search(r"max_output_tokens:\s*(\d+)", sampling)
+    cap = int(cap_m.group(1)) if cap_m else 8192
+    runaway_steps = [x for x in steps
+                     if isinstance(x.get("completion_tokens"), int) and x["completion_tokens"] >= 0.95 * cap]
+    hung_steps = []
+    for x in tool_steps:
+        if x.get("exit") in (124, 137):
+            hung_steps.append(x)
+        elif (x["tool"] == "run_command" and x["status"] == "no-result" and x["t"] is not None
+              and s.get("wall_seconds") and (s.get("wall_seconds") or 0) - x["t"] - (x["llm_s"] or 0) >= HUNG_SECONDS):
+            hung_steps.append(x)
+    ranked = [x for x in tool_steps if x.get("kind") == "search"
+              and re.search(r"sort\s+-t:", str((x.get("args") or {}).get("command", "")))]
+    zero_count = [x for x in ranked if only_zero_counts(x["result"])]
+    final_text = next((x["thought"] for x in reversed(steps) if x["thought"].strip()), "")
+    no_bug = bool(final_text and NO_BUG_RE.search(final_text))
+    failing_names = {f.split("::")[-1].split("[")[0].strip() for f in tests["failed"]}
+    pyg_measurement = bool(tests["failed"]) and not tests["target_failed"] and failing_names <= PYGMENTS_TESTS
     prompt_toks = [x["prompt_tokens"] for x in steps if isinstance(x.get("prompt_tokens"), int)]
     comp_toks = [x["completion_tokens"] for x in steps if isinstance(x.get("completion_tokens"), int)]
     llm_s = sum(x["llm_s"] or 0 for x in steps)
@@ -479,6 +601,12 @@ def analyze(bundle: dict, manifest: dict) -> dict:
     labels = auto_labels(s, end, agent_patch, gold_files, agent_files, loc, tests, malformed, tool_steps,
                          edits, ok_edits, tests_after_edit, streak, events, first_edit, touched_tests,
                          forbidden, scratch, budget)
+    if pyg_measurement:
+        labels.append("measurement:pygments (target tests pass; only sandbox-version test failures)")
+    if r.get("test_exit_code") == 124:
+        labels.append("grading-timeout (grader pytest hit its cap - not agent time)")
+    if no_bug:
+        labels.append("no-bug-conclusion (final text) - never valid: the hidden tests fail on this checkout")
     return {
         "instance_id": s.get("instance_id"), "repo": s.get("repo"), "resolved": bool(s.get("resolved")),
         "end": end, "error": err[:200], "submitted": submitted,
@@ -492,8 +620,15 @@ def analyze(bundle: dict, manifest: dict) -> dict:
         "thought_steps": sum(1 for x in steps if x["thought"].strip()),
         "llm_calls": len(bundle.get("llm_calls") or []),
         "wall_s": s.get("wall_seconds"), "llm_s": round(llm_s, 1), "tool_s": round(tool_s, 1),
-        "first_edit_call": first_edit, "edits": len(edits), "edits_ok": len(ok_edits),
+        "first_edit_call": first_edit, "first_shell_edit_call": first_shell_edit,
+        "edits": len(edits), "edits_ok": len(ok_edits),
         "edit_errors": len([x for x in edits if x["status"] != "ok"]),
+        "edit_attempts": len(edit_attempt_steps), "shell_edits": len(shell_edits),
+        "runaway_completions": len(runaway_steps), "runaway_calls": [x["call"] for x in runaway_steps],
+        "hung_calls": len(hung_steps), "hung_first_call": hung_steps[0]["call"] if hung_steps else None,
+        "zero_count_locate": len(zero_count), "ranked_searches": len(ranked),
+        "no_bug_conclusion": no_bug, "grading_timeout": r.get("test_exit_code") == 124,
+        "measurement_pygments": pyg_measurement,
         "tests_run": len(tests_run), "tests_after_last_edit": len(tests_after_edit),
         "max_repeat_streak": streak, "repeats": sum(1 for x in tool_steps if any(f.startswith("repeat#") for f in x["flags"])),
         "compactions": sum(1 for ev in events if ev["event"] == "compaction-summary-request"),
@@ -601,8 +736,13 @@ def render_task(a: dict, bundle: dict, full: bool = False) -> str:
              f"(LLM {a['llm_s']}s, tools {a['tool_s']}s)")
     o.append(f"- context: max prompt {a['max_prompt_tokens']} tok · max completion {a['max_completion_tokens']} · "
              f"compactions {a['compactions']} · nudges {a['nudges']} · no-tool turns {a['no_tool_turns']} · length stops {a['length_stops']}")
-    o.append(f"- work: first edit at call {a['first_edit_call']} · edits {a['edits_ok']}/{a['edits']} ok · "
+    o.append(f"- work: first edit at call {a['first_edit_call']} · edit_file {a['edits_ok']}/{a['edits']} ok · "
              f"tests run {a['tests_run']} ({a['tests_after_last_edit']} after last edit) · max identical streak {a['max_repeat_streak']}")
+    o.append(f"- fix-plan: edit attempts {a['edit_attempts']} (first at call {a['first_edit_call']}) · "
+             f"runaways {a['runaway_completions']} · hung {a['hung_calls']} · "
+             f"zero-count ranked {a['zero_count_locate']}/{a['ranked_searches']} · "
+             f"no-bug final {'YES' if a['no_bug_conclusion'] else 'no'}"
+             + (" · grading timeout (124)" if a['grading_timeout'] else ""))
     if a["malformed_calls"]:
         o.append(f"- malformed calls: {a['malformed_calls']} from call {a['malformed_first_call']} · recovered afterwards: "
                  f"{a['malformed_recovered']} (edit_file: {a['malformed_edits']} malformed, valid edit landed later: "
@@ -709,6 +849,30 @@ def render_summary(run: Path, manifest: dict, rows: list[dict]) -> str:
                     ("called submit_patch", submitted), ("resolved", res)):
         o.append(f"| {name} | {v} | {pct(v, n)} |")
     o.append("")
+    o.append("## Fix-plan metrics (M1)")
+    fe = sorted(r["first_edit_call"] for r in rows if r["first_edit_call"] is not None)
+    med = fe[len(fe) // 2] if fe else None
+    ran_ids = [r["instance_id"] for r in rows if r["runaway_completions"]]
+    hung_ids = [r["instance_id"] for r in rows if r["hung_calls"]]
+    zc_ids = [r["instance_id"] for r in rows if r["zero_count_locate"]]
+    nb_ids = [r["instance_id"] for r in rows if r["no_bug_conclusion"]]
+    gto_ids = [r["instance_id"] for r in rows if r["grading_timeout"]]
+    pyg_ids = [r["instance_id"] for r in rows if r["measurement_pygments"]]
+    corr = res + sum(1 for r in rows if r["measurement_pygments"] and not r["resolved"])
+    o.append(f"- edit attempts (run_command edits + edit_file): {sum(r['edit_attempts'] for r in rows)} across "
+             f"{sum(1 for r in rows if r['edit_attempts'])} tasks - first-edit call: median {med}, "
+             f"none in {sum(1 for r in rows if r['first_edit_call'] is None)} tasks")
+    o.append(f"- runaway completions (>=95% of max_output_tokens): {sum(r['runaway_completions'] for r in rows)} "
+             f"in {', '.join(ran_ids) or 'none'}")
+    o.append(f"- hung calls (>={HUNG_SECONDS}s unreturned, or timeout exit): {sum(r['hung_calls'] for r in rows)} "
+             f"in {', '.join(hung_ids) or 'none'}")
+    o.append(f"- ranked searches printing only ':0': {sum(r['zero_count_locate'] for r in rows)} in {len(zc_ids)} tasks "
+             f"({', '.join(zc_ids) or 'none'}) of {sum(r['ranked_searches'] for r in rows)} ranked searches")
+    o.append(f"- no-bug conclusions in the final text: {len(nb_ids)} ({', '.join(nb_ids) or 'none'})")
+    o.append(f"- grading pytest timeouts (exit 124 - not agent time): {', '.join(gto_ids) or 'none'}")
+    o.append(f"- measurement:pygments (targets pass; only sandbox-version failures): {', '.join(pyg_ids) or 'none'}")
+    o.append(f"- **score: {res}/{n} raw - {corr}/{n} excluding measurement:pygments tasks**")
+    o.append("")
     o.append("## Primary failure labels (rule-based — confirm by reading digests)")
     prim = Counter(r["primary"] for r in rows)
     o.append("| label | tasks | ids |\n|---|---|---|")
@@ -778,7 +942,8 @@ def render_summary(run: Path, manifest: dict, rows: list[dict]) -> str:
         v = [r[k] for r in rows if isinstance(r.get(k), (int, float))]
         return round(sum(v) / len(v), 1) if v else None
     for k in ("tool_calls_emitted", "malformed_calls", "llm_calls", "wall_s", "llm_s", "tool_s", "first_edit_call",
-              "edits", "edit_errors", "tests_run", "max_prompt_tokens", "compactions", "no_tool_turns"):
+              "edits", "edit_errors", "edit_attempts", "runaway_completions", "hung_calls",
+              "zero_count_locate", "tests_run", "max_prompt_tokens", "compactions", "no_tool_turns"):
         o.append(f"- mean {k}: {mean(k)}")
     kinds = Counter()
     for r in rows:
