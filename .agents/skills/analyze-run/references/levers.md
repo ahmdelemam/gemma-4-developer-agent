@@ -87,10 +87,16 @@ the run you are analyzing (runs change, and earlier analyses had errors that lat
     script, or heredoc `cat >`). digest.py now detects these (`edit_attempts`, `first_edit_call`; issue
     #25) - before, those metrics read 0 because only `edit_file` was counted. First edit in 27/48 tasks;
     the no-commit set never attempted one.
-  - **Measurement, not agent:** rich `tests/test_syntax.py` and `tests/test_markdown.py` snapshots (plus
-    `test_input_password`, which needs a tty) fail on the sandbox's Pygments >= 2.20 for ANY patch - 5
-    of 48 tasks are unwinnable here and on Kaggle (the wheelhouse ships Pygments 2.20/2.21).
-    `test_exit_code == 124` on rich_3772/4006 is the grader's pytest hitting its own 300 s cap, not agent time.
+  - **Measurement, not agent (gold-patch oracle, 2026-09-30).** Grading every rich gold patch in the
+    local docker oracle (`src/eval/oracle_pytest.py --docker`, Pygments 2.20 = Kaggle's wheelhouse)
+    leaves exactly 5 tasks failing anyway - the definitive unwinnable list, details in
+    `experiments/analysis/v15_oracle_rich48.md`: rich_3064/3130 (test_inline_code, test_markdown_render),
+    rich_3296 (test_blank_lines, test_python_render_simple_indent_guides), rich_3469 (test_inline_code),
+    rich_3472 (test_pretty.py::test_attrs_broken_310). The v15 census's "Pygments blocks 4070" is WRONG -
+    4070, 3930, 3772 and 4006 all pass with gold, so v15's ceiling was 43/48 (raw 11 = 11 of 43).
+    The digest's `measurement:pygments` label cannot see the gold patch - treat it as a heuristic;
+    this list is the authority. `test_exit_code == 124` on rich_3772/4006 is the grader's pytest
+    hitting its own 300 s cap, not agent time.
 
 ## Known issues → symptoms in digests → candidate fixes
 
