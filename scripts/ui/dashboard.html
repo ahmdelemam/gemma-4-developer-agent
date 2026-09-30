@@ -159,6 +159,7 @@
           <th>Task</th>
           <th>Resolved</th>
           <th class="num">Tool calls</th>
+          <th class="num">Model calls</th>
           <th class="num">Patch length</th>
         </tr></thead>
         <tbody id="l-tasks"></tbody>
@@ -1018,7 +1019,7 @@ function drawLive(state, highlights) {
     tasks = picked.tasks || []; title = "Run " + (picked.run_id || picked.id);
     note = localTime(picked.id) + " · " + (picked.resolution || picked.phase || "") + (tasks.length ? "" : " · no task results saved");
   } else {
-    if (p.instance_id && !tasks.some(function (t) { return t.instance_id === p.instance_id; })) tasks.push({ instance_id: p.instance_id + " (running)", resolved: null, tool_calls: "", patch_length: "" });
+    if (p.instance_id && !tasks.some(function (t) { return t.instance_id === p.instance_id; })) tasks.push({ instance_id: p.instance_id + " (running)", resolved: null, tool_calls: "", llm_calls: "", patch_length: "" });
     if (!tasks.length) {
       var past = runs.find(function (r) { return (r.tasks || []).length; });
       if (past) { tasks = past.tasks; title = "Last finished run" + (past.run_id ? " · " + past.run_id : ""); note = localTime(past.id) + " · " + (past.resolution || "") + ". The VM has not scored a task yet."; }
@@ -1031,7 +1032,7 @@ function drawLive(state, highlights) {
   $("l-tasks").replaceChildren.apply($("l-tasks"), tasks.map(function (t) {
     return h("tr", null, [h("td", { text: t.instance_id || "" }),
       h("td", { cls: t.resolved == null ? "dim" : (t.resolved ? "yes" : "no"), text: t.resolved == null ? "…" : (t.resolved ? "yes" : "no") }),
-      h("td", { cls: "num", text: fmt(t.tool_calls) }), h("td", { cls: "num" + (t.patch_length === 0 ? " no" : ""), text: fmt(t.patch_length) })]);
+      h("td", { cls: "num", text: fmt(t.tool_calls) }), h("td", { cls: "num", text: fmt(t.llm_calls) }), h("td", { cls: "num" +(t.patch_length === 0 ? " no" : ""), text: fmt(t.patch_length) })]);
   }));
 
   $("l-runs").replaceChildren.apply($("l-runs"), runs.length ? runs.map(function (r) {

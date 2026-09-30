@@ -89,6 +89,15 @@ def score_percent(progress: dict) -> float:
     return round(100.0 * resolved / total, 1)
 
 
+def _with_llm_calls(tasks: list, runs: Path, run_id: str) -> list:
+    """Fill model-call counts missing from older progress.json rows from the run's manifest."""
+    if not run_id or all(isinstance(t, dict) and "llm_calls" in t for t in tasks):
+        return tasks
+    manifest = _read_json(runs / run_id / "manifest.json") or {}
+    calls = {r.get("instance_id"): r.get("llm_calls") for r in manifest.get("results") or [] if isinstance(r, dict)}
+    return [{**t, "llm_calls": calls.get(t.get("instance_id"))} if isinstance(t, dict) and "llm_calls" not in t else t for t in tasks]
+
+
 def list_runs(scores: Path) -> list[dict]:
     if not scores.is_dir():
         return []
@@ -113,7 +122,7 @@ def list_runs(scores: Path) -> list[dict]:
                 "total": data.get("total", 0),
                 "message": data.get("message") or "",
                 "score": score_percent(data),
-                "tasks": data.get("tasks") or [],
+                "tasks": _with_llm_calls(data.get("tasks") or [], scores.parent / "runs", data.get("run_id") or ""),
             }
         )
     return runs
@@ -388,6 +397,8 @@ def snapshot(root: Path | None = None, scores: Path | None = None, session: str 
         saved_progress = progress is not None
     if progress:
         line = format_line(progress)
+        if isinstance(progress.get("tasks"), list):
+            progress = {**progress, "tasks": _with_llm_calls(progress["tasks"], scores.parent / "runs", progress.get("run_id") or "")}
     else:
         line = error or "waiting for progress.json"
     notice = ""
