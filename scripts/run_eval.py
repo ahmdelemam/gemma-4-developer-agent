@@ -345,17 +345,38 @@ def _stage_drive(dst: Path) -> None:
     print("DATA_OK", flush=True)
 
 
+def _resolve_wheelhouse() -> str:
+    """The scorer wheelhouse directory: the pinned version first, latest only as a fallback.
+
+    Why pinned first: the dataset's newest version can be unusable (v26, uploaded 2026-09-30 19:08,
+    404s from kagglehub while the CLI still lists it - it killed v18's setup), and a broken newest
+    version must not cost a run. Version 25 is the stack every measured run used; bump deliberately
+    after verifying a newer version installs PINNED. kagglehub's stderr is surfaced on failure - the
+    default traceback hides it and it is the only place the reason appears.
+    """
+    last_err = ""
+    for handle in (f"{WHEELHOUSE}/versions/25", WHEELHOUSE):
+        try:
+            # Last line only: on Colab kagglehub prints "Using Colab cache ..." to stdout before the path.
+            out = _run([sys.executable, "-c",
+                        f"import kagglehub; print(kagglehub.dataset_download({handle!r}))"],
+                       capture_output=True, text=True).stdout.strip().splitlines()
+            wh = out[-1] if out else ""
+            if Path(wh).is_dir():
+                return wh
+            last_err = f"{handle}: bad path {wh!r}"
+        except subprocess.CalledProcessError as exc:
+            last_err = f"{handle}: {(exc.stderr or '').strip()[-300:]}"
+        print(f"WHEELHOUSE {handle} failed: {last_err}", flush=True)
+    raise RuntimeError(f"wheelhouse unavailable - {last_err}")
+
+
 def _install_packages() -> None:
     if subprocess.run([sys.executable, "-c", PINS_OK], capture_output=True).returncode == 0:
         return
     _setup_progress("starting_vllm", "installing scorer wheels (vllm 0.19.1, swegemma 0.2.7)")
     _pip("install", "-q", "-U", "kagglehub")
-    # Last line only: on Colab kagglehub prints "Using Colab cache ..." to stdout before the path.
-    out = _run([sys.executable, "-c", f"import kagglehub; print(kagglehub.dataset_download({WHEELHOUSE!r}))"],
-               capture_output=True, text=True).stdout.strip().splitlines()
-    wh = out[-1] if out else ""
-    if not Path(wh).is_dir():
-        raise RuntimeError(f"bad wheelhouse path: {wh!r}")
+    wh = _resolve_wheelhouse()
     print("WHEELHOUSE", wh, flush=True)
     if _pip("install", "--find-links", wh, *PINNED, check=False).returncode != 0:
         print("WARNING: pinned vllm 0.19.1 failed to install; falling back to latest vllm (differs from Kaggle)", flush=True)
