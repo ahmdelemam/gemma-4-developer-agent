@@ -377,6 +377,8 @@ var HINT = {
   first_edit_call: "Position of the first edit_file call among all tool calls. Low = edits early; high = long exploration first. Empty when the agent never called edit_file (edits made through run_command heredocs are not counted).",
   max_prompt_tokens: "Largest prompt (input context) sent in any model call, in tokens. Close to 32,768 means the context window is the limit and older turns get truncated or compacted.",
   max_output_tokens: "Largest completion in any model call. Red when it reached max_completion_tokens: the answer was cut off, often mid tool call.",
+  agent_seconds: "Seconds the agent loop ran (model + tools), from the trace: the time max_time_minutes caps. Wall s adds sandbox setup and grading.",
+  mean_agent_seconds: "Mean seconds of the agent loop per task (what max_time_minutes caps; Kaggle's 12 h covers this plus setup).",
   wall_seconds: "Wall-clock seconds for the whole task: sandbox setup, the agent loop (model + tools) and grading with the hidden tests. The leaderboard's 12 h limit covers setup + agent but not grading, so this slightly overstates the leaderboard cost.",
   tool_errors: "Tool responses with status=error (bad arguments, missing file, failed command). Many errors point at confusing tool schemas or prompt instructions.",
   repeated_calls: "Tool calls with exactly the same tool and arguments as an earlier call. A sign the agent is stuck in a loop or lost a result (often after a compaction).",
@@ -510,7 +512,7 @@ var COLS = [
   ["instance_id", "Task"], ["outcome", "Outcome"], ["end_reason", "Ended by"], ["diag", "Diagnosis"],
   ["file_hit", "Right file", "num"], ["tool_calls", "Tools", "num"], ["n_llm_calls", "Model calls", "num"],
   ["first_edit_call", "1st edit", "num"], ["max_prompt_tokens", "Max ctx", "num"], ["max_output_tokens", "Max out", "num"], ["tool_errors", "Tool errs", "num"],
-  ["repeated_calls", "Repeats", "num"], ["nudges", "Nudges", "num"], ["compactions", "Compact.", "num"], ["wall_seconds", "Wall s", "num"]
+  ["repeated_calls", "Repeats", "num"], ["nudges", "Nudges", "num"], ["compactions", "Compact.", "num"], ["agent_seconds", "Time s", "num"], ["wall_seconds", "Wall s", "num"]
 ];
 function renderTasks() {
   var run = S.run;
@@ -837,7 +839,7 @@ function renderDiag() {
     kpi("run time", dur(runSecs(S.run)), S.run.finished_at ? "finished" : "running", "run_time"), kpi("resolved", s.resolved + " / " + n, pct(s.resolved), "resolved"), kpi("submitted", s.submitted, pct(s.submitted), "submitted"),
     kpi("empty patch", s.empty_patch, pct(s.empty_patch), "empty_patch"), kpi("right file touched", s.file_hit, pct(s.file_hit), "file_hit"),
     kpi("mean tool calls", fmt(s.mean_tool_calls), "", "mean_tool_calls"), kpi("mean model calls", fmt(s.mean_llm_calls), "", "mean_llm_calls"),
-    kpi("mean wall s", fmt(s.mean_wall_seconds), "", "mean_wall_seconds"), kpi("mean max context", fmt(s.mean_max_prompt_tokens), "tokens", "mean_max_prompt_tokens"),
+    kpi("mean time s", fmt(s.mean_agent_seconds), "agent loop", "mean_agent_seconds"), kpi("mean wall s", fmt(s.mean_wall_seconds), "", "mean_wall_seconds"), kpi("mean max context", fmt(s.mean_max_prompt_tokens), "tokens", "mean_max_prompt_tokens"),
     kpi("mean 1st edit call", fmt(s.mean_first_edit_call), "", "mean_first_edit_call"), kpi("repeated calls", s.repeated_calls, "", "repeated_calls"),
     kpi("nudges", s.nudges, "", "nudges"), kpi("length stops", s.length_stops, "", "length_stops"), kpi("compactions", s.compactions, "", "compactions"), kpi("tool errors", s.tool_errors, "", "tool_errors")
   ]));

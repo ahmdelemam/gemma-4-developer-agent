@@ -229,6 +229,8 @@ def analyze_task(bundle: dict) -> dict:
             sum(1 for c in calls[1:] if not c.get("keep") and any(m.get("role") == "system" for m in c.get("append") or [])),
         ),
         "n_llm_calls": len(calls),
+        # the agent loop alone (what max_time_minutes caps): wall_seconds also covers sandbox setup and grading
+        "agent_seconds": round(trace["duration_s"], 1) if isinstance(trace, dict) and trace.get("duration_s") else None,
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "finish_reasons": finish,
@@ -288,6 +290,7 @@ def _aggregate(rows: list[dict]) -> dict:
         "mean_tool_calls": mean("tool_calls"),
         "mean_llm_calls": mean("n_llm_calls"),
         "mean_wall_seconds": mean("wall_seconds"),
+        "mean_agent_seconds": mean("agent_seconds"),
         "mean_max_prompt_tokens": mean("max_prompt_tokens"),
         "mean_first_edit_call": mean("first_edit_call"),
         "repeated_calls": sum(r["repeated_calls"] for r in rows),
