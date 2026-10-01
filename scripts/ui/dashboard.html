@@ -1459,6 +1459,10 @@ function stepRow(s, hit) {
   var col = TOOL_COLORS[s.tool] || (s.tool ? "#5c6b7a" : "#4a3aa7");
   var pill = s.tool ? h("span", { cls: "pill " + (s.status === "ok" && s.empty ? "quiet" : s.status), text: s.status === "ok" ? (s.empty ? "no output" : (s.reason || "ok")) : s.status === "error" ? (s.empty ? "error · no output" : "error") : s.status }) : h("span", { cls: "pill text", text: "text" });
   var tags = (s.events || []).filter(function (e) { return e !== "reset"; }).map(function (e) { return h("span", { cls: "ev-tag", text: e }); });
+  if (s.reasoning_chars) {
+    var atBudget = s.budget && (s.out_tokens || 0) >= 0.95 * s.budget;
+    tags.push(h("span", { cls: "ev-tag", style: "background:#efeaf8;color:#4a3aa7", title: "The model thought before this step (thinking on). Expand the row to read it." + (atBudget ? " This reply used the whole thinking budget." : ""), text: "thought " + (s.reasoning_chars >= 1000 ? (s.reasoning_chars / 1000).toFixed(1) + "k" : s.reasoning_chars) + (atBudget ? " · at budget" : "") }));
+  }
   d.appendChild(h("summary", null, [
     h("span", { cls: "n", text: "#" + s.call }),
     h("span", { cls: "tl", style: "color:" + col, text: s.tool || "no tool call" }),
