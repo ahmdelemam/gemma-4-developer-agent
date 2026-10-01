@@ -5,8 +5,9 @@ Usage: verify.py [TEST_FILE ...]   (no arguments: the tests that cover the chang
 1. What changed (git), forbidden edits (tests, config) and stray new files.
 2. Every changed module compiles and imports.
 3. The old code you replaced that still exists elsewhere (a fix that must be applied in several places).
-4. /tmp/repro.py, if it exists.
-5. The covering tests (tests changed with the same files in git history, tests importing the changed module or naming
+4. Review aids: other code calling the functions you changed, and the existing messages next to a message you added.
+5. /tmp/repro.py, if it exists.
+6. The covering tests (tests changed with the same files in git history, tests importing the changed module or naming
    the changed functions, tests mentioning the names this task searched for). A failing test file is rerun on a clean
    copy of the original code, so only failures your change caused count.
 Ends with "OK", "UNVERIFIED" (no test ran) or "PROBLEMS" (repro still failing, new test failures, import errors,
@@ -30,6 +31,7 @@ SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "env", "bui
              ".tox", ".nox", ".mypy_cache", ".pytest_cache", "docs", "doc", "docs_src", "examples", ".eggs"}
 FORBIDDEN = re.compile(r"(^|/)(conftest\.py|pytest\.ini|pyproject\.toml|setup\.cfg|setup\.py|tox\.ini)$|^\.github/")
 STRINGS = re.compile(r"'[^'\n]*'|\"[^\"\n]*\"")  # string literals on one line
+MESSAGE = re.compile(r"\b(raise\s+\w+|warnings\.warn|warn|(?:logger|log|logging)\.\w+)\s*\(")
 SCRATCH = re.compile(r"(^|/)(repro|reproduce|scratch|tmp|temp|debug|test_fix|check)[^/]*\.py$|^[^/]+\.(txt|log|orig|rej)$")
 
 
@@ -260,6 +262,45 @@ def baseline_failures(orig, ids):
     return set(failed)
 
 
+def callers(root, sources, diffs):
+    """Call sites of the functions the patch changed, outside the changed lines (same change needed there?)."""
+    out = []
+    for rel, (_, added, names) in diffs.items():
+        own = read(root, rel)
+        funcs = [n for n in names if len(n) >= 5 and not n.startswith("__")
+                 and re.search(r"^\s*(?:async\s+)?def\s+%s\b" % re.escape(n), own, re.M)]
+        for name in sorted(funcs):
+            sites = []
+            pat = re.compile(r"\b%s\s*\(" % re.escape(name))
+            for other in sources:
+                text = read(root, other)
+                if name not in text:
+                    continue
+                for i, l in enumerate(text.splitlines(), 1):
+                    if pat.search(l) and not re.match(r"\s*(async\s+)?def\s", l) and l not in added:
+                        sites.append("%s:%d" % (other, i))
+            if 0 < len(sites) <= 12:
+                out.append("%s: %s" % (name, ", ".join(sites[:6]) + (" ..." if len(sites) > 6 else "")))
+    return out[:4]
+
+
+def nearby_messages(root, diffs):
+    """Existing raise/warn/log messages in the files where the patch added one: new messages should match them."""
+    out = []
+    for rel, (_, added, _) in diffs.items():
+        new_msgs = [a.strip() for a in added if MESSAGE.search(a) and STRINGS.search(a)]
+        if not new_msgs:
+            continue
+        lines = read(root, rel).splitlines()
+        at = next((i for i, l in enumerate(lines) if l.strip() == new_msgs[0]), 0)
+        kind = MESSAGE.search(new_msgs[0]).group(1).split("(")[0].split()[0]
+        cands = [(abs(i - at), i, l.strip()) for i, l in enumerate(lines)
+                 if l.strip() not in new_msgs and MESSAGE.search(l) and STRINGS.search(l) and kind in l]
+        for _, i, l in sorted(cands)[:4]:
+            out.append("%s:%d  %s" % (rel, i + 1, l[:120]))
+    return out[:6]
+
+
 def main(argv):
     root = find_root()
     tmp = sandbox_tmp(root)
@@ -363,7 +404,17 @@ def check(root, tmp, orig, argv):
         problems.append("possible missed sites; read each line and apply the same change if it is the same case: "
                         + "; ".join(still[:3]))
 
-    # 4. repro
+    # 4. review aids
+    calls = callers(root, sources, diffs)
+    if calls:
+        notes.append("other code calls the functions you changed; check whether each call needs a matching change:\n   "
+                     + "\n   ".join(calls))
+    msgs = nearby_messages(root, diffs)
+    if msgs:
+        notes.append("you added a message; existing messages next to it (match their wording and format):\n   "
+                     + "\n   ".join(msgs))
+
+    # 5. repro
     repro = os.path.join(tmp, "repro.py")
     if os.path.isfile(repro):
         code, msg = run([PY, repro], root, 20)
@@ -373,7 +424,7 @@ def check(root, tmp, orig, argv):
             problems.append("the repro still fails (%s) after your change: the issue is not fixed yet, or "
                             "/tmp/repro.py itself is broken" % ("timed out" if code is None else "exit %s" % code))
 
-    # 5. tests (arguments that are not test files are ignored)
+    # 6. tests (arguments that are not test files are ignored)
     asked = [a.strip() for a in argv if a.strip()]
     targets = [a for a in asked if is_test_file(a.split("::")[0]) and os.path.isfile(os.path.join(root, a.split("::")[0]))]
     if asked and len(targets) < len(asked):
