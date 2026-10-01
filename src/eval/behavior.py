@@ -62,23 +62,32 @@ def _clip(s: object, n: int) -> str:
     return s if len(s) <= n else s[:n] + f"\n… [{len(s) - n:,} more chars]"
 
 
-def _status(tool: str, result: object) -> tuple[str, str]:
-    """(ok|error|empty|rejected, short reason) for one tool result."""
+def _unwrap(result: object) -> object:
+    """Tool result as a dict when it is JSON; older runs wrap it as {"result": "<json string>"}."""
     r = _json(result)
+    while isinstance(r, dict) and set(r) == {"result"}:
+        r = _json(r["result"])
+    return r
+
+
+def _status(tool: str, result: object) -> tuple[str, str, bool]:
+    """(ok|error|rejected, short reason, no output) for one tool result."""
+    r = _unwrap(result)
     if isinstance(r, dict):
         if r.get("error_code") == "INVALID_ARGUMENTS" or (isinstance(r.get("error"), str) and "mandatory input" in r["error"]):
-            return "rejected", str(r.get("error"))[:160]
+            return "rejected", str(r.get("error"))[:160], False
         if r.get("status") == "error" or r.get("error"):
             det = r.get("details") or {}
-            msg = str(r.get("error_message") or r.get("error") or "")
-            if not msg.strip() and not str(det.get("stdout", "")).strip() and not str(det.get("stderr", "")).strip():
-                return "empty", "exit %s, no output" % det.get("exit_code", "?")
-            return "error", (r.get("error_type") or "") + (": " if msg else "") + msg.strip().splitlines()[-1][:160] if msg.strip() else "error"
-        if tool == "run_command" and not str(r.get("stdout", "")).strip() and not str(r.get("stderr", "")).strip():
-            return "empty", "no output"
+            msg = str(r.get("error_message") or r.get("error") or "").strip()
+            empty = not msg and not str(det.get("stdout", "")).strip() and not str(det.get("stderr", "")).strip()
+            reason = "exit %s" % det.get("exit_code", "?") if not msg else                 ((r.get("error_type") or "") + ": " + msg.splitlines()[-1])[:160].lstrip(": ")
+            return "error", reason, empty
+        if tool == "run_command":
+            empty = not str(r.get("stdout", "")).strip() and not str(r.get("stderr", "")).strip()
+            return "ok", ("exit %s" % r["exit_code"]) if r.get("exit_code") not in (None, 0) else "", empty
     elif isinstance(result, str) and "mandatory input parameters" in result:
-        return "rejected", result[:160]
-    return "ok", ""
+        return "rejected", result[:160], False
+    return "ok", "", False
 
 
 def _action(tool: str, args: object) -> str:
@@ -140,11 +149,14 @@ def steps(bundle: dict, full: bool = False) -> list[dict]:
             raw = fn.get("arguments")
             args = _json(raw) if isinstance(raw, str) else raw
             result = results.get(tc.get("id"), "")
-            status, reason = _status(tool, result)
+            status, reason, empty = _status(tool, result)
             if status != "rejected":
                 tools_used += 1
+            un = _unwrap(result)
+            if isinstance(un, dict) and un.get("budget_warning"):
+                base["events"] = base["events"] + ["budget-warning"]
             row = {**base, "tool": tool, "args": args, "action": _action(tool, args), "status": status,
-                   "reason": reason, "n_tool": tools_used,
+                   "reason": reason, "empty": empty, "n_tool": tools_used,
                    "result": _clip(result if isinstance(result, str) else json.dumps(result, default=str), MAX_RESULT if full else 300)}
             out.append(row)
     return out
@@ -292,7 +304,7 @@ def detect(bundle: dict) -> list[dict]:
     # B20 an empty search repeated
     empties: dict[str, list[int]] = {}
     for s in tool_steps:
-        if GREP_RE.search(_cmd(s)) and s["status"] == "empty":
+        if GREP_RE.search(_cmd(s)) and s.get("empty"):
             empties.setdefault(s["action"], []).append(s["call"])
     rep = {a: c for a, c in empties.items() if len(c) >= 2}
     if rep:
