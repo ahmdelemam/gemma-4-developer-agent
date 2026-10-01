@@ -167,6 +167,11 @@ def _cmd(s: dict) -> str:
     return s["action"] if s.get("tool") == "run_command" else ""
 
 
+def _is_verify(s: dict) -> bool:
+    """swe-kit's verify.py runs the repro and the covering tests."""
+    return s.get("tool") == "run_skill_script" and "verify" in str((s.get("args") or {}).get("file_path", ""))
+
+
 def _is_edit(s: dict) -> bool:
     return s.get("tool") in ("edit_file", "write_file") and s["status"] == "ok" or bool(EDIT_RE.search(_cmd(s)))
 
@@ -247,7 +252,7 @@ def detect(bundle: dict) -> list[dict]:
     # B6 / B13 verification after the last edit
     if edits and patch:
         after = [s for s in tool_steps if s["call"] > edits[-1]["call"]]
-        ran_tests = any(TEST_RE.search(_cmd(s)) for s in after)
+        ran_tests = any(TEST_RE.search(_cmd(s)) or _is_verify(s) for s in after)
         ran_code = any(SCRIPT_RE.search(_cmd(s)) or "python3 - <<" in _cmd(s) or "python - <<" in _cmd(s) for s in after)
         compiled = [s["call"] for s in after if "py_compile" in _cmd(s)]
         if compiled and not ran_tests and not ran_code:
@@ -304,7 +309,7 @@ def detect(bundle: dict) -> list[dict]:
     # B20 an empty search repeated
     empties: dict[str, list[int]] = {}
     for s in tool_steps:
-        if GREP_RE.search(_cmd(s)) and s.get("empty"):
+        if GREP_RE.search(_cmd(s)) and (s.get("empty") or "NO MATCH" in s.get("result", "")):
             empties.setdefault(s["action"], []).append(s["call"])
     rep = {a: c for a, c in empties.items() if len(c) >= 2}
     if rep:
