@@ -83,7 +83,8 @@
    "detector": "3 or more identical tool calls in a row.",
    "facts": [
     "v2_dev30: 148 back-to-back identical calls; 13 of 18 streaks of 3+ ended only at compaction or the warning.",
-    "v8c2: 157 repeated calls out of 622; 11 streaks of 3+ in 8 tasks."
+    "v8c2: 157 repeated calls out of 622; 11 streaks of 3+ in 8 tasks.",
+    "v9: 98 back-to-back identical calls (8 streaks of 3+ in 6 tasks); the largest are an identical repro rerun ×24 (rich_3064) and a NO MATCH grep ×24 (fastapi_11355)."
    ],
    "evidence": [
     {
@@ -139,6 +140,12 @@
      "task": "fastapi_14356",
      "calls": "1,17,30",
      "note": "the same `python3 -c` SyntaxError 3× (B21)"
+    },
+    {
+     "run": "v9_fail21",
+     "task": "fastapi_14258",
+     "calls": "16-29",
+     "note": "re-reads a 6-line window ×14: `sed -n '1395,1400p' fastapi/routing.py`, identical output each time; ended only by the call-30 warning"
     }
    ]
   },
@@ -253,6 +260,12 @@
      "task": "fastapi_14583",
      "calls": "",
      "note": "never called find_code although it is the required first call"
+    },
+    {
+     "run": "v9_fail21",
+     "task": "fastapi_14986",
+     "calls": "26,27,29",
+     "note": "the EDIT template's py_compile caught a SyntaxError; the model deleted `py_compile` from the template and forced the broken edit through (verify caught it at call 31)"
     }
    ]
   },
@@ -261,7 +274,7 @@
    "title": "Treats py_compile / a passing repro as verification",
    "category": "workflow",
    "severity": "medium",
-   "status": "partly (CHECK rule); FT",
+   "status": "verify.py (v9) replaces CHECK; its OK ignores a failing repro; FT",
    "what": "Submits after py_compile passes, although the code fails at runtime.",
    "cost": "A patch that crashes on import or at runtime fails every hidden test.",
    "mitigation": "CHECK rule (repro + tests after the last edit) from v5a; v7a solved fastapi_9753 with it.",
@@ -274,6 +287,12 @@
      "task": "fastapi_9753",
      "calls": "31,33,35",
      "note": "the import edit's heredoc broke, `partial` never imported; py_compile passed, submitted → hidden test NameError"
+    },
+    {
+     "run": "v9_fail21",
+     "task": "fastapi_9753",
+     "calls": "40,41",
+     "note": "verify printed `Repro (/tmp/repro.py): exit 1 ... TypeError: 'coroutine' object is not iterable` but ended `OK` (no test file found); the model submitted on the OK"
     }
    ]
   },
@@ -354,10 +373,10 @@
    "title": "Incomplete multi-site change",
    "category": "reasoning",
    "severity": "high",
-   "status": "skill planned (check_patch.py); FT",
+   "status": "verify.py shows missed sites (v9) but only as a note; ignored 4/4; FT",
    "what": "A change that must be applied in several places is applied in one or two, then submitted.",
    "cost": "The hidden tests cover the missed sites.",
-   "mitigation": "Planned: check_patch.py greps the old pattern after the change.",
+   "mitigation": "v9 verify.py lists places where replaced code/names still exist. In 2 of 4 tasks the note pointed at gold lines (fastapi_14605, rich_3718), in 2 it was noise (`validation`, `insert`). The model acted on 0 of 4 because the final line still said OK. Planned: promote rename-pattern hits to PROBLEMS.",
    "ft_target": "After a repeated change, grep the old pattern and finish every site.",
    "detector": null,
    "facts": [],
@@ -379,6 +398,12 @@
      "task": "fastapi_14605",
      "calls": "39",
      "note": "with 2 calls left, wrote a stub class into a new file; the gold patch touches 7 files"
+    },
+    {
+     "run": "v9_fail21",
+     "task": "fastapi_14605",
+     "calls": "23,28,29",
+     "note": "verify.py listed the exact gold sites (`DeprecationWarning ... still used at fastapi/utils.py:200, fastapi/params.py:78, ...`) twice; the verdict line said OK and the model submitted with 12 calls left"
     }
    ]
   },
@@ -394,7 +419,8 @@
    "ft_target": "After a reset, check git diff and continue; train under the same compaction conditions.",
    "detector": "Within 3 calls after a context reset, the model repeats a call it already made before the reset.",
    "facts": [
-    "Summaries with agent history: 0/26 v4a, 0/34 v5a, 1/27 v6a, 2/25 v7a, 0/28 v8c2."
+    "Summaries with agent history: 0/26 v4a, 0/34 v5a, 1/27 v6a, 2/25 v7a, 0/28 v8c2.",
+    "v9: summaries with agent history 1/30; the prompt rule \"after a summary run git diff\" was used 0 times in 30 resets (fastapi_9753's summary said \"no code changes have been made\" after 2 landed edits)."
    ],
    "evidence": [
     {
@@ -432,6 +458,12 @@
      "task": "fastapi_9555",
      "calls": "17,23,30,38,44",
      "note": "6 resets, each followed by `grep -n \"def solve_dependencies\"`"
+    },
+    {
+     "run": "v9_fail21",
+     "task": "rich_3718",
+     "calls": "16,19,35",
+     "note": "verify reported PROBLEMS (`test_layout.py::test_refresh_screen` newly fails); the reset at call 18 dropped it, the model re-explored and submitted without fixing (resolved only because the grader runs test_panel.py alone)"
     }
    ]
   },
@@ -440,13 +472,15 @@
    "title": "Runaway generations (thousands of tokens, minutes)",
    "category": "generation",
    "severity": "low",
-   "status": "mitigated by max_output_tokens 4096; back at 8192 from v8d",
+   "status": "max_output_tokens 8192 since v9: not triggered",
    "what": "A single reply runs to the output cap, taking minutes of the 6-minute budget.",
    "cost": "One reply can take 100–200 s and push the task to the time cap.",
    "mitigation": "max_output_tokens 8192 → 4096 (v7a: largest reply 744 tokens, no limit endings). Set back to 8192 on 2026-10-01; watch it.",
    "ft_target": "Short, bounded replies.",
    "detector": "A reply with ≥ 3,000 output tokens, finish_reason length, or ≥ 60 s latency.",
-   "facts": [],
+   "facts": [
+    "v9 (8192 cap): largest reply 947 tokens, 0 length stops, no model call over 30 s."
+   ],
    "evidence": [
     {
      "run": "v3b_dev30",
@@ -508,14 +542,15 @@
    "title": "Doesn't run the tests that cover the code it changed",
    "category": "workflow",
    "severity": "medium",
-   "status": "skill planned (run_tests.py); FT",
+   "status": "verify.py runs tests after the last edit (v9); test selection weak; FT",
    "what": "The model submits without running the repo's tests for the changed module, or runs unrelated ones.",
    "cost": "Regressions in existing tests go unnoticed.",
    "mitigation": "CHECK rule (v5a); planned find_tests.py + run_tests.py --baseline skill.",
    "ft_target": "Pick the tests that import/cover the changed module; run them after the last edit.",
    "detector": "A non-empty patch with no pytest run after the last edit.",
    "facts": [
-    "v8b: 7 of 13 tasks with a patch ran no test after the last edit; v8c2: 4/17."
+    "v8b: 7 of 13 tasks with a patch ran no test after the last edit; v8c2: 4/17.",
+    "v9: verify ran after the last edit in 15/17 tasks with a patch; it ran at least one test in 11 (none in 4: source file passed as test arg ×2, no importing test ×1, timeout ×1). The detector counts only `pytest` commands, so it reports 15 tasks."
    ],
    "evidence": [
     {
@@ -529,6 +564,12 @@
      "task": "fastapi_14356",
      "calls": "",
      "note": "again broke the same 6 test_tutorial003 tests"
+    },
+    {
+     "run": "v9_fail21",
+     "task": "fastapi_14356",
+     "calls": "17",
+     "note": "verify auto-picked tests/test_multipart_installation.py (11 passed, OK); the hidden regression in test_tutorial003.py (6 tests) slipped through for the 3rd run"
     }
    ]
   },
@@ -537,14 +578,15 @@
    "title": "Wrong argument key accepted silently (tool falls back to defaults)",
    "category": "tool-format",
    "severity": "high",
-   "status": "prompt: ranged reads via sed -n (planned); FT",
+   "status": "mitigated (v9: ranged reads via sed -n); FT",
    "what": "The model sends a malformed key (e.g. `start_line\"` instead of `start_line`); read_file ignores it and uses its default, so the model gets lines 1–150 without an error. The bad key then copies itself within the context.",
    "cost": "The model never sees the code it asked for (fastapi_9555 never edited).",
    "mitigation": "Harness side: read_file ignores unknown keys instead of rejecting them. Planned: ranged reads via `sed -n 'A,Bp'` in run_command (1 malformed call in 411). The scorer 0.2.12 schema fix did not reduce it.",
    "ft_target": "Exact argument names.",
    "detector": "All required arguments present, but extra keys the tool doesn't know.",
    "facts": [
-    "v8c2: 31/160 read_file calls in 4 tasks."
+    "v8c2: 31/160 read_file calls in 4 tasks.",
+    "v9: read_file calls 160 → 88, sed -n reads 1 → 67; calls with unknown keys 31 in 4 tasks → 2 in 2 tasks."
    ],
    "evidence": [
     {
@@ -593,7 +635,7 @@
    "title": "Takes the rank-1 search result, ignores the ranked right file",
    "category": "reasoning",
    "severity": "medium",
-   "status": "prompt rule followed 3/17; FT",
+   "status": "tie marks + sed hints (v9): top-3 read 3/17 → 4/19; FT",
    "what": "The model opens only the first search result (or the one whose name matches the issue words) and never checks the right file ranked just below.",
    "cost": "Wrong location although the search had found the right file.",
    "mitigation": "v8c prompt: read the top 2-3 candidates; followed in 3/17 tasks.",
@@ -630,6 +672,12 @@
      "task": "fastapi_13920",
      "calls": "",
      "note": "gold rank 6; opened rank 8 via its own grep"
+    },
+    {
+     "run": "v9_fail21",
+     "task": "rich_3935",
+     "calls": "0,1",
+     "note": "gold rich/table.py was #3 and marked `[about equal to #1]` with a ready sed command; the model read only #1 (padding.py) and never opened table.py"
     }
    ]
   },
@@ -721,14 +769,15 @@
    "title": "Retries a search whose result was empty",
    "category": "loops",
    "severity": "high",
-   "status": "prompt: `|| echo NO MATCH` form (planned); FT",
+   "status": "NO MATCH form adopted (v9) but loops persist; FT",
    "what": "A grep finds nothing; the harness returns status error with an empty message. The model reads \"no output\" as a failed call and sends the identical command again. The empty output is the answer (the text is not in the repo), but nothing in the observation says so.",
    "cost": "38 calls in 2 tasks (v8c2); both ended with an empty or stub patch.",
-   "mitigation": "Planned: the prompt shows `grep -rn \"NAME\" pkg/ || echo \"NO MATCH: NAME is not in the repo\"`; find_code reports terms found in no file.",
+   "mitigation": "v9 prompt: `grep ... || echo \"NO MATCH: ...\"` form and \"never repeat a search that gave it\". Adopted in 62/125 greps; grep no-match errors 35 → 16. Repeats of an empty search (NO MATCH counted as empty) 3 tasks/23 calls (v8c2) → 3 tasks/28 calls (v9). The detector only sees empty output, so it under-counts once the result says NO MATCH (reports 1 task/3 calls).",
    "ft_target": "After an empty search, the next call changes the term or the approach; \"not found\" is used as information.",
    "detector": "The same grep/rg command returns nothing at least twice.",
    "facts": [
-    "v8c2: 35 of 67 run_command \"errors\" are grep no-matches; 54 of 157 repeated calls are greps."
+    "v8c2: 35 of 67 run_command \"errors\" are grep no-matches; 54 of 157 repeated calls are greps.",
+    "v9: 16 of 71 run_command errors are grep no-matches without the NO MATCH form; fastapi_11355 alone repeated a NO MATCH grep 25 times."
    ],
    "evidence": [
     {
@@ -754,6 +803,12 @@
      "task": "rich_3105",
      "calls": "17-36",
      "note": "`grep -rn \"3104\"` 20×"
+    },
+    {
+     "run": "v9_fail21",
+     "task": "fastapi_11355",
+     "calls": "15-38",
+     "note": "`grep -rn \"get_type_hints\" . || echo \"NO MATCH\"` printed NO MATCH and was resent 24 more times until submit: the NO MATCH form does not stop the loop"
     }
    ]
   },
@@ -762,13 +817,15 @@
    "title": "Unparseable multi-statement python -c one-liners, resent unchanged",
    "category": "tool-format",
    "severity": "low",
-   "status": "FT; prompt shows the heredoc form",
+   "status": "mitigated (v9 prompt: multi-line Python in a heredoc); FT",
    "what": "The model packs a script into `python3 -c \"a; b; async def f(): ...\"`. Python can't put a compound statement after `;`, so it fails with SyntaxError, and the model often resends it.",
    "cost": "Small (a few calls), but it feeds B2.",
    "mitigation": "The prompt already shows the heredoc form for repros.",
    "ft_target": "Multi-line scripts via heredoc; python -c only for single expressions.",
    "detector": "A `python -c` call whose result contains SyntaxError.",
-   "facts": [],
+   "facts": [
+    "v9: python -c calls 40 → 5, SyntaxError 4 → 0."
+   ],
    "evidence": [
     {
      "run": "v8c2_fail21",
@@ -781,6 +838,64 @@
      "task": "fastapi_9753",
      "calls": "8",
      "note": "`python3 -c \"from functools import partial; ... async def f(x): ...\"`"
+    }
+   ]
+  },
+  {
+   "id": "B22",
+   "title": "Abandons an edit command half-written, thinking inside the code",
+   "category": "tool-format",
+   "severity": "medium",
+   "status": "new in v9; FT",
+   "what": "With thoughts off, the model deliberates inside the tool argument: it writes OLD and part of NEW, then comments like `# Wait, I should ... Let's rethink.` and ends the command without the python step. The command exits 0 with no output, so nothing changed.",
+   "cost": "Wasted edit calls late in the budget (fastapi_15588 4 calls, fastapi_9753 2 calls at calls 31-32 of 40).",
+   "mitigation": "None yet. The EDIT template could print `edited, compiles` only on success; a no-output result is already a signal the model misses.",
+   "ft_target": "Decide the change before writing the call; every EDIT command is complete.",
+   "detector": null,
+   "facts": [
+    "v9: 7 run_command edits with OLD_EOF but no write step (or with `# Wait`/`# Let's` comments) in 3 tasks; v8c2: 1. Rule for a detector: OLD_EOF in the command and no `write_text`."
+   ],
+   "evidence": [
+    {
+     "run": "v9_fail21",
+     "task": "fastapi_15588",
+     "calls": "12-15",
+     "note": "four EDIT commands whose PY_EOF block is `# This is a bit risky, let's just use a simpler approach.`; each exits 0 with no output"
+    },
+    {
+     "run": "v9_fail21",
+     "task": "fastapi_9753",
+     "calls": "31,32",
+     "note": "NEW block ends in `# Wait, I should just use a helper or just handle partials. # Let's rethink.`, no python step"
+    }
+   ]
+  },
+  {
+   "id": "B23",
+   "title": "Calls another tool through run_command (`read_file ...` in bash)",
+   "category": "tool-format",
+   "severity": "low",
+   "status": "new in v9; FT",
+   "what": "The model types a tool name as a shell command, e.g. `read_file tests/test_markdown.py --start_line 119` or `run_skill_script swe-kit scripts/verify.py`, and gets `command not found`.",
+   "cost": "One call each; usually corrected on the next call.",
+   "mitigation": "None; the prompt names the tools. Likely a side effect of moving reads and edits into run_command.",
+   "ft_target": "Tools are called as tools; run_command only runs shell commands.",
+   "detector": null,
+   "facts": [
+    "v9: 6 calls in 6 tasks (read_file ×5, run_skill_script ×1); v8c2: 0. Rule for a detector: a run_command whose command starts with a declared tool name."
+   ],
+   "evidence": [
+    {
+     "run": "v9_fail21",
+     "task": "rich_3064",
+     "calls": "10",
+     "note": "`read_file tests/test_markdown.py --start_line 119 --end_line 140` → `read_file: command not found`"
+    },
+    {
+     "run": "v9_fail21",
+     "task": "fastapi_14986",
+     "calls": "30",
+     "note": "`run_skill_script swe-kit scripts/verify.py` → `command not found`; correct call next"
     }
    ]
   }
