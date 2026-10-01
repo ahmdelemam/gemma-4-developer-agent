@@ -78,7 +78,9 @@ def session_exists(name: str) -> bool:
 def pack_agent(agent_dir: Path, dest: Path) -> None:
     with tarfile.open(dest, "w:gz") as tar:
         for p in sorted(agent_dir.rglob("*")):
-            if p.is_file() and "variants" not in p.relative_to(agent_dir).parts and p.name != "desktop.ini":
+            parts = p.relative_to(agent_dir).parts
+            # the compiler rejects .pyc, so a local py_compile of a skill script must not ship
+            if p.is_file() and "variants" not in parts and "__pycache__" not in parts and p.name != "desktop.ini":
                 tar.add(p, arcname="agent/" + p.relative_to(agent_dir).as_posix())
 
 
