@@ -317,14 +317,15 @@ COMPETITION = "gemma-4-developer-agent"
 WHEELHOUSE = "metric/gemma-4-developer-agent-wheelhouse"
 # transformers/tokenizers: newer transformers (Colab ships 5.16) breaks vLLM 0.19.1 on Gemma 4
 # (AmbiguousGlobalPerLayerAttributeError on head_dim).
-PINNED = ["vllm==0.19.1", "swegemma==0.2.7", "adk-submission==0.2.11", "google-adk==1.36.1",
+PINNED = ["vllm==0.19.1", "swegemma==0.2.7", "adk-submission==0.2.12", "google-adk==1.36.1",
           "transformers==5.13.1", "tokenizers==0.22.2"]
 # Installed in a second pip call: Colab's 7.1.0 with starlette 1.x makes every vLLM request fail
 # ('_IncludedRouter' ... 'path'). 8.1.0 needs starlette>=1 while google-adk 1.36.1 declares
 # starlette<1, so pip refuses them in one call; alone it only warns (the wheelhouse ships both).
 INSTRUMENTATOR = "prometheus-fastapi-instrumentator==8.1.0"
 PINS_OK = ("import swegemma, vllm, adk_submission, transformers as t, prometheus_fastapi_instrumentator as p; "
-           "assert vllm.__version__ == '0.19.1' and t.__version__ == '5.13.1' and p.__version__ == '8.1.0'")
+           "assert vllm.__version__ == '0.19.1' and t.__version__ == '5.13.1' and p.__version__ == '8.1.0' "
+           "and adk_submission.__version__ == '0.2.12'")
 
 
 def _run(cmd: list[str], check: bool = True, **kw) -> subprocess.CompletedProcess:
@@ -458,7 +459,7 @@ def _install_packages() -> None:
     if _pip("install", "--find-links", wh, *PINNED, check=False).returncode != 0:
         print("WARNING: pinned vllm 0.19.1 failed to install; falling back to latest vllm (differs from Kaggle)", flush=True)
         _pip("install", "-U", "vllm")
-        _pip("install", "--find-links", wh, "swegemma==0.2.7", "adk-submission==0.2.11", "google-adk==1.36.1")
+        _pip("install", "--find-links", wh, "swegemma==0.2.7", "adk-submission==0.2.12", "google-adk==1.36.1")
     _pip("install", "--find-links", wh, INSTRUMENTATOR)
     _pip("install", "-q", "--force-reinstall", "protobuf==6.33.6", "mcp>=2,<3")
     _pip("install", "-q", "pytest-httpbin", "httpbin")
