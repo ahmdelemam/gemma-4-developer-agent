@@ -159,7 +159,7 @@
    "cost": "Can end the task early (fastapi_13207 ended at 53 s in v3a).",
    "mitigation": "Thinking off since v3a (0 since).",
    "ft_target": "Calls always in the native format, also after long thoughts.",
-   "detector": "A reply with no tool call whose text contains `<|tool_call>` or a `tool(` call at a line start.",
+   "detector": "A reply with no tool call whose text or thought contains `<|tool_call>` or a `tool(` call at a line start.",
    "facts": [
     "v3a_dev30: 9 text-format calls (fastapi_13207 ×4, rich_3006 ×5)."
    ],
@@ -519,14 +519,15 @@
    "title": "Overthinking when thinking is on",
    "category": "generation",
    "severity": "low",
-   "status": "thinking kept off",
+   "status": "thinking on again from v10 with a 2048-token budget (binds since adk-submission 0.2.12)",
    "what": "Thoughts restate the issue and re-derive known facts; model time doubles.",
    "cost": "v3a: model time 98 → 190 s/task, 6 tasks hit the 6-min cap.",
    "mitigation": "Thinking off.",
    "ft_target": "Short thoughts (shortest-thought successful trajectories).",
-   "detector": "A thought over 6,000 characters.",
+   "detector": "A thought over 6,000 characters, or a reply whose output tokens reach 95% of the request's `thinking_token_budget` (vLLM reports no separate thought-token count).",
    "facts": [
-    "v3a: 58% of thoughts restate the issue."
+    "v3a: 58% of thoughts restate the issue.",
+    "Thoughts dropped between tool calls on adk-submission 0.2.11 (vLLM 0.19.1 reads `reasoning`, ADK sent `reasoning_content`): v3a next-prompt growth 0.35× the previous reply. 0.2.12 copies the thought into `reasoning`: v10 growth 1.16× (thoughts kept). Kaggle forum thread by KE WU; host confirmed the patch."
    ],
    "evidence": [
     {
@@ -896,6 +897,29 @@
      "task": "fastapi_14986",
      "calls": "30",
      "note": "`run_skill_script swe-kit scripts/verify.py` → `command not found`; correct call next"
+    }
+   ]
+  },
+  {
+   "id": "B24",
+   "title": "Repeats its previous thought nearly word for word",
+   "category": "generation",
+   "severity": "medium",
+   "status": "watch with thinking on (v10+)",
+   "what": "With thinking on, a step's thought restates the previous step's thought almost verbatim before acting. On 0.2.11 the old thought was dropped, so the model re-derived it; since 0.2.12 the thought is replayed into the next prompt, which caused verbatim repetition loops on a Gemma 4 derivative (G §3 #1).",
+   "cost": "Model time on every step; at worst a thought loop that eats the budget.",
+   "mitigation": "Thinking budget 2048 (v10). If loops appear, try a smaller budget or the A/B the G report suggests.",
+   "ft_target": "Each thought adds new reasoning about the latest tool result; no restating.",
+   "detector": "A thought (first 400 chars, at least 150) at least 90% similar to the previous step's thought.",
+   "facts": [
+    "v3a (thoughts dropped): 3 tasks."
+   ],
+   "evidence": [
+    {
+     "run": "v3a_dev30",
+     "task": "fastapi_9555",
+     "calls": "15,16",
+     "note": "call 16 restates call 15's thought (`The issue is that Dependant's properties ...`) before editing"
     }
    ]
   }

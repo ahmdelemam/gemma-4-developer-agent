@@ -7,6 +7,7 @@ analyze-run digest prints, so catalog citations and detector hits point at the s
 """
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import threading
@@ -132,16 +133,20 @@ def steps(bundle: dict, full: bool = False) -> list[dict]:
         msg = ch.get("message") or {}
         usage = resp.get("usage") or {}
         text = (msg.get("content") or "").strip()
+        thought = msg.get("reasoning_content") or msg.get("reasoning") or ""
+        budget = ((c.get("params") or {}).get("extra_body") or {}).get("thinking_token_budget")
         base = {"call": i, "kind": "step", "events": events, "llm_s": round(c.get("latency_s") or 0, 1),
                 "out_tokens": usage.get("completion_tokens"), "in_tokens": usage.get("prompt_tokens"),
                 "finish": ch.get("finish_reason"), "text": _clip(text, 4000 if full else 600),
-                "reasoning_chars": len(msg.get("reasoning_content") or "")}
-        if full and msg.get("reasoning_content"):
-            base["reasoning"] = _clip(msg["reasoning_content"], 6000)
+                "reasoning_chars": len(thought), "budget": budget,
+                "thought_head": thought[:400]}
+        if full and thought:
+            base["reasoning"] = _clip(thought, 6000)
         tcs = msg.get("tool_calls") or []
         if not tcs:
             out.append({**base, "tool": None, "action": "(no tool call)", "status": "text", "reason": "",
-                        "text_call": bool(TEXT_CALL_RE.search(text)), "error": c.get("error") or ""})
+                        "text_call": bool(TEXT_CALL_RE.search(text) or TEXT_CALL_RE.search(thought)),
+                        "error": c.get("error") or ""})
             continue
         for tc in tcs:
             fn = tc.get("function") or {}
@@ -286,10 +291,28 @@ def detect(bundle: dict) -> list[dict]:
         big = max((s for s in st if s.get("call") in run and s.get("kind") == "step"), key=lambda s: s.get("out_tokens") or 0)
         occ.append(_occ("B11", run, "%d reply(ies); largest %s tokens / %ss" % (len(run), big.get("out_tokens"), big.get("llm_s"))))
 
-    # B12 long thoughts
-    th = [s["call"] for s in st if s.get("kind") == "step" and s.get("reasoning_chars", 0) >= 6000]
+    # B12 long thoughts: over 6,000 chars, or a reply that used (almost) the whole thinking budget. vLLM reports no
+    # separate thought-token count, so a thought cut at the budget shows as output tokens >= the budget.
+    th = [s for s in st if s.get("kind") == "step" and (s.get("reasoning_chars", 0) >= 6000 or (
+        s.get("reasoning_chars") and s.get("budget") and (s.get("out_tokens") or 0) >= 0.95 * s["budget"]))]
     if th:
-        occ.append(_occ("B12", th, "%d thought(s) over 6,000 chars" % len(th)))
+        hit = [s for s in th if s.get("budget") and (s.get("out_tokens") or 0) >= 0.95 * s["budget"]]
+        occ.append(_occ("B12", [s["call"] for s in th], "%d long thought(s)%s; longest %s chars" % (
+            len(th), (", %d at the %s-token budget" % (len(hit), hit[0]["budget"])) if hit else "",
+            max(s.get("reasoning_chars", 0) for s in th))))
+
+    # B24 thought loop: a thought that nearly repeats the previous step's thought (thoughts are replayed into
+    # later turns since adk-submission 0.2.12, which caused verbatim loops on a Gemma 4 derivative)
+    loops, prev = [], None
+    for s in st:
+        if s.get("kind") != "step":
+            continue
+        cur = s.get("thought_head") or ""
+        if prev and len(cur) >= 150 and difflib.SequenceMatcher(None, prev, cur).ratio() >= 0.9:
+            loops.append(s["call"])
+        prev = cur if len(cur) >= 150 else None
+    if loops:
+        occ.append(_occ("B24", loops, "%d thought(s) nearly repeat the previous thought" % len(loops)))
 
     # B17 leaves the task
     esc = [(s["call"], ESCAPE_RE.search(_cmd(s)).group(0).strip()) for s in tool_steps if ESCAPE_RE.search(_cmd(s))]
