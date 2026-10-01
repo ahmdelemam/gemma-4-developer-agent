@@ -142,6 +142,10 @@
     .bh-more:hover { color: var(--ink); border-color: var(--faint); }
     .ev-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; color: #8d5a00; background: #fdf3d8; border-radius: 4px; padding: 0 5px; margin-left: 4px; }
     .bh-hits td { vertical-align: middle; }
+    .bh-why { margin: 0 0 8px; padding: 7px 10px; border-radius: 8px; background: #fffaeb; border: 1px solid #f0d58a; font-size: 13px; }
+    .bh-why .sw { background: #fdf0c4; border: 2px solid #e2b23a; }
+    .bh-legend { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+    .bh-scale { display: inline-block; width: 90px; height: 10px; border-radius: 3px; vertical-align: -1px; background: linear-gradient(90deg, rgba(196,60,60,.08), rgba(196,60,60,.8)); }
     .bh-hits tr.open td { background: #f1f4f8; }
     [hidden] { display: none !important; }
   </style>
@@ -1214,7 +1218,12 @@ function renderBehavior() {
     h("div", { cls: "row" }, [h("b", { text: "Model behaviour issues" }), h("span", { cls: "hint", text: issues.length + " catalogued · " + d.runs.length + " runs scanned" }), h("span", { cls: "grow" }), q, reload]),
     h("p", { cls: "hint", style: "margin:6px 0 10px", text: "How Gemma behaves as an agent, for fine-tuning audits. Each cell is the number of tasks in that run where the detector fired (darker = larger share of the run). Pick a row to see what the behaviour is, the curated examples and every detected occurrence, with the actual calls." }),
     cats,
-    h("div", { id: "bh-map", style: "margin-top:8px; overflow:auto; max-height:560px" })
+    h("div", { cls: "bh-legend", style: "margin-top:8px" }, [
+      h("span", null, ["Cell = tasks in that run where the issue was detected: ", h("span", { cls: "bh-scale" }), " share of the run's tasks (pale → most)"]),
+      h("span", null, ["Empty = not detected · ", h("b", { text: "·" }), " = no automatic detector (curated examples only)"]),
+      h("span", null, [h("span", { cls: "sev", style: "background:" + SEV.high }), "high ", h("span", { cls: "sev", style: "background:" + SEV.medium }), "medium ", h("span", { cls: "sev", style: "background:" + SEV.low }), "low cost"])
+    ]),
+    h("div", { id: "bh-map", style: "margin-top:4px; overflow:auto; max-height:560px" })
   ]));
   box.appendChild(h("div", { id: "bh-detail", style: "margin-top:12px" }));
   drawMap();
@@ -1296,7 +1305,7 @@ function drawIssue() {
 
   // Curated evidence
   var ev = h("div", { cls: "panel", style: "margin-top:10px" });
-  ev.appendChild(h("div", { cls: "row" }, [h("b", { text: "Curated examples (" + x.evidence.length + ")" }), h("span", { cls: "hint", text: "Picked by hand during run analyses. Open one to replay the calls; the cited calls are highlighted." })]));
+  ev.appendChild(h("div", { cls: "row" }, [h("b", { text: "Curated examples (" + x.evidence.length + ")", tip: "Examples picked by hand while analysing runs (from the run reports). Each one names the run, the task and the model calls that show the behaviour. Opening one replays those calls from the saved run; the cited calls are highlighted in yellow." }), h("span", { cls: "hint", text: "Picked by hand during run analyses. Open one to replay the calls." })]));
   x.evidence.forEach(function (e) { ev.appendChild(evidenceCard(e, x.id)); });
   if (!x.evidence.length) ev.appendChild(h("p", { cls: "empty", text: "No curated example yet." }));
   box.appendChild(ev);
@@ -1324,7 +1333,7 @@ function evidenceCard(e, issueId) {
     h("span", { cls: "hint", text: e.task ? callsLabel(e.calls) : "" }),
     h("span", { cls: "note" }, inl(e.note))
   ]));
-  if (e.task) det.addEventListener("toggle", function () { if (det.open && !det.dataset.loaded) { det.dataset.loaded = 1; det.appendChild(viewer(e.run, e.task, citedCalls(e, issueId))); } });
+  if (e.task) det.addEventListener("toggle", function () { if (det.open && !det.dataset.loaded) { det.dataset.loaded = 1; det.appendChild(viewer(e.run, e.task, citedCalls(e, issueId), { issue: issueId, why: e.note, src: "curated" })); } });
   return det;
 }
 
@@ -1348,7 +1357,7 @@ function drawHits(box, x, hits) {
       tr.addEventListener("click", function () {
         if (open) { open.remove(); open = null; tr.classList.remove("open"); return; }
         tr.classList.add("open");
-        open = h("tr", null, [h("td", { colspan: 5, style: "padding:0 0 8px" }, [viewer(o.run, o.task, o.calls)])]);
+        open = h("tr", null, [h("td", { colspan: 5, style: "padding:0 0 8px" }, [viewer(o.run, o.task, o.calls, { issue: x.id, why: o.note, src: "detector" })])]);
         tr.after(open);
       });
       tb.appendChild(tr);
@@ -1357,13 +1366,14 @@ function drawHits(box, x, hits) {
     tbl.replaceChildren(h("thead", null, [h("tr", null, ["Run", "Task", "Outcome", "Calls", "What the detector saw"].map(function (c, i) { return h("th", { cls: i === 3 ? "num" : "", text: c }); }))]), tb);
   }
   sel.addEventListener("change", fill); only.addEventListener("change", fill);
-  box.appendChild(h("div", { cls: "row" }, [h("b", { text: "Detected occurrences" }), h("span", { cls: "hint", text: "Found automatically in every run. Click a row to replay it." }), h("span", { cls: "grow" }), only, sel]));
+  box.appendChild(h("div", { cls: "row" }, [h("b", { text: "Detected occurrences", tip: "Found automatically by the detector rule shown above, in every saved run. One row per task where it fired. 'Calls' is how many model calls matched; 'What the detector saw' summarises them. Click a row to replay the task; the matching calls are highlighted in yellow." }), h("span", { cls: "hint", text: "Found automatically in every run. Click a row to replay it." }), h("span", { cls: "grow" }), only, sel]));
   box.appendChild(tbl);
   fill();
 }
 
 /* Replays a task's calls: the window around the highlighted calls, identical repeats folded. */
-function viewer(run, task, calls) {
+function viewer(run, task, calls, ctx) {
+  ctx = ctx || {};
   var box = h("div", { cls: "bh-view" }, [h("p", { cls: "empty", text: "Loading calls…" })]);
   var key = run + "/" + task;
   var get = S.bh.steps[key] ? Promise.resolve(S.bh.steps[key]) : getJSON("/api/behavior/steps?run=" + encodeURIComponent(run) + "&task=" + encodeURIComponent(task));
@@ -1386,12 +1396,26 @@ function viewer(run, task, calls) {
         h("span", { cls: "hint", text: all.length + " model calls · showing " + (all.length ? all[state.lo].call + "–" + all[state.hi].call : "none") }),
         h("span", { cls: "grow" }),
         h("button", { cls: "btn", text: "Issue & patch", onclick: function () { issueBox.hidden = !issueBox.hidden; } }),
-        h("button", { cls: "btn", text: state.lo === 0 && state.hi === all.length - 1 ? "Around cited calls" : "Whole task", onclick: function () {
+        h("button", { cls: "btn", text: state.lo === 0 && state.hi === all.length - 1 ? "Around highlighted calls" : "Whole task", onclick: function () {
           if (state.lo === 0 && state.hi === all.length - 1) { state.lo = lo; state.hi = hi; } else { state.lo = 0; state.hi = all.length - 1; } draw();
         } }),
         h("button", { cls: "btn", text: "Open in Tasks tab", onclick: function () { openInTasks(run, task); } })
       ]));
       box.appendChild(issueBox);
+      var iss = bhIssue(ctx.issue);
+      if (calls.length) box.appendChild(h("div", { cls: "bh-why" }, [
+        h("span", { cls: "sw" }), h("b", { text: "Highlighted: " + calls.length + " call(s) " + (ctx.src === "detector" ? "the detector flagged" : "cited") + " for " + (iss ? iss.id + " · " + iss.title : "this issue") + ". " })
+      ].concat(ctx.why ? [ctx.src === "detector" ? "It saw: " : "Why: "].concat(inl(ctx.why)) : []).concat(
+        ctx.src === "detector" && iss && iss.detector ? [h("br"), h("span", { cls: "hint" }, ["Rule: "].concat(inl(iss.detector)))] : [])));
+      else box.appendChild(h("div", { cls: "bh-why" }, ["No exact calls were recorded for this example: the whole task is shown. " + (ctx.why ? "Note: " : "")].concat(inl(ctx.why || ""))));
+      box.appendChild(h("div", { cls: "bh-legend" }, [
+        h("span", { tip: "Each row is one model call: its number (#), the tool it called, the command or arguments, and how the tool answered. Click a row to see the full command, the output and the model's text." }, ["How to read the rows"]),
+        h("span", { cls: "pill ok", text: "ok" }), h("span", { cls: "pill quiet", text: "no output" }), h("span", { cls: "pill error", text: "error" }),
+        h("span", { cls: "pill rejected", text: "rejected", tip: "The harness refused the call (missing or malformed arguments). It does not count toward the 40-call budget but uses a turn." }),
+        h("span", { cls: "pill text", text: "text", tip: "The model replied with text and no tool call." }),
+        h("span", { cls: "ev-tag", text: "budget-warning", tip: "The harness told the model it has 10 or fewer tool calls left." }),
+        h("span", { tip: "The context got too long, so the harness replaced earlier turns with a summary. With thoughts off, the summary keeps almost nothing of what the agent did, so the model often repeats work after this line." }, ["dashed line = context reset"])
+      ]));
       if (state.lo > 0) box.appendChild(h("div", { cls: "bh-more", text: "↑ " + state.lo + " earlier call(s)", onclick: function () { state.lo = Math.max(0, state.lo - 10); draw(); } }));
       stepList(all.slice(state.lo, state.hi + 1), hit).forEach(function (n) { box.appendChild(n); });
       if (state.hi < all.length - 1) box.appendChild(h("div", { cls: "bh-more", text: "↓ " + (all.length - 1 - state.hi) + " later call(s)", onclick: function () { state.hi = Math.min(all.length - 1, state.hi + 10); draw(); } }));
@@ -1431,7 +1455,7 @@ function stepRow(s, hit) {
     d0.addEventListener("toggle", function () { if (d0.open && !d0.dataset.f) { d0.dataset.f = 1; d0.appendChild(h("div", { cls: "body" }, [h("pre", { text: s.summary || "" })])); } });
     return d0;
   }
-  var d = h("details", { cls: "bh-step" + (hit[s.call] ? " hit" : "") });
+  var d = h("details", { cls: "bh-step" + (hit[s.call] ? " hit" : ""), title: hit[s.call] ? "Highlighted: this call is one of the calls that show the issue (see the yellow note above)." : "" });
   var col = TOOL_COLORS[s.tool] || (s.tool ? "#5c6b7a" : "#4a3aa7");
   var pill = s.tool ? h("span", { cls: "pill " + (s.status === "ok" && s.empty ? "quiet" : s.status), text: s.status === "ok" ? (s.empty ? "no output" : (s.reason || "ok")) : s.status === "error" ? (s.empty ? "error · no output" : "error") : s.status }) : h("span", { cls: "pill text", text: "text" });
   var tags = (s.events || []).filter(function (e) { return e !== "reset"; }).map(function (e) { return h("span", { cls: "ev-tag", text: e }); });
