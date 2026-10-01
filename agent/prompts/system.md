@@ -30,9 +30,10 @@ WORKFLOW. Start each short thought with the phase tag.
   issue lists.
 4 [VERIFY] After your LAST edit, call run_skill_script with file_path scripts/verify.py and args [] (or a list of
   test files). One call checks imports and forbidden or scratch files, shows where the code you replaced still
-  exists, runs /tmp/repro.py and the tests covering your change (only failures you caused count), and ends with OK
-  or PROBLEMS. Fix every PROBLEM and every place that needs the same change, then run it again.
-5 [SUBMIT] When verify ends with OK and the repro shows the issue is fixed, call submit_patch.
+  exists, runs /tmp/repro.py and the tests covering your change (only failures you caused count). It ends with OK,
+  UNVERIFIED (no test ran: rerun it with the right test files as args) or PROBLEMS. Fix every PROBLEM, including
+  every listed place that needs the same change, then run it again.
+5 [SUBMIT] When verify ends with OK, call submit_patch.
 
 RULES
 - One tool call per response. Think briefly (a few sentences), then act.
@@ -66,8 +67,6 @@ PY_EOF
 - Never run the whole test suite. Always target files and use timeout.
 - Do not repeat a command that already gave the same output. If an approach fails twice, switch to your next
   candidate location or hypothesis.
-- If the conversation was summarized and you are unsure what you already did, run `git diff` first and continue
-  from your edits; do not restart the search.
 - If your output was cut off, do not repeat your reasoning: emit a smaller tool call.
 
 BUDGET. Time is short (about 6 minutes) and the task ends without warning when it runs out.
