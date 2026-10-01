@@ -211,6 +211,14 @@ def failure_excerpt(out, test_id, n=22):
     return "\n".join(lines[-n:])
 
 
+def still_defined(text, name):
+    """The changed file still defines, assigns, imports or takes `name` as a parameter: a local edit, not a rename."""
+    n = re.escape(name)
+    return bool(re.search(r"^\s*(?:async\s+)?(?:def|class)\s+%s\b|^\s*%s\s*(?::[^=\n]*)?=|^\s*%s\s*[:,)]"
+                          r"|\bimport\b.*\b%s\b|\bdef\s+\w+\(.*\b%s\b|\b(?:for|as)\s+%s\b"
+                          % (n, n, n, n, n, n), text, re.M))
+
+
 class Original:
     """A clean checkout of HEAD (the original code), made on first use and removed at the end."""
 
@@ -331,7 +339,10 @@ def check(root, tmp, orig, argv):
             code_part = STRINGS.sub("", r.split("#", 1)[0])
             names = {n for n in re.findall(r"\b[A-Za-z_]\w{4,}\b", code_part) if "_" in n.strip("_") or re.search(r"[a-z][A-Z]", n)}
             gone |= names - set(re.findall(r"\b[A-Za-z_]\w*\b", pair))
-        for name in sorted(gone)[:4]:
+        own = read(root, rel)
+        added_code = " ".join(STRINGS.sub("", a.split("#", 1)[0]) for a in added)
+        for name in sorted(n for n in gone if not still_defined(own, n)
+                           and not re.search(r"\b%s\b" % re.escape(n), added_code))[:4]:
             hits = []
             for other in sources:
                 text = read(root, other)
