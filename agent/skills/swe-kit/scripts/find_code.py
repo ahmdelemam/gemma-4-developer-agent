@@ -239,6 +239,13 @@ def main(argv):
     idents = [t for t in terms if IDENT.fullmatch(t)]
     # specific names (snake_case, CamelCase, CONSTANT) say where code lives; plain words like "width" don't
     specific = [t for t in idents if "_" in t or any(c.isupper() for c in t)]
+    # compound names (is_typealiastype, FastAPIDeprecationWarning) are rare enough to pin a file; a single word
+    # like "Header" is defined in many places, so it only counts in the file named after it (panel.py: Panel)
+    compound = [t for t in specific if "_" in t.strip("_") or sum(c.isupper() for c in t[1:]) >= 1]
+
+    def pinning(path, text):
+        stem = path.rsplit("/", 1)[-1][:-3].lower()
+        return [t for t in defined_terms(text, specific) if t in compound or t.lower() == stem]
 
     def rank(group, boost=False):
         docs = []
@@ -250,7 +257,7 @@ def main(argv):
             # a file that defines a named function/class is where that name lives
             top = max(scores) if scores else 0
             for i, (p, t) in enumerate(group):
-                if scores[i] > 0 and defined_terms(t, specific):
+                if scores[i] > 0 and pinning(p, t):
                     scores[i] += 0.5 * top
         order = sorted(range(len(group)), key=lambda i: -scores[i])
         return [(group[i][0], group[i][1], scores[i]) for i in order if scores[i] > 0]
@@ -258,7 +265,7 @@ def main(argv):
     out = header + ["find_code: %d source files, %d test files (paths relative to the repo root); terms: %s"
            % (len(src), len(tst), ", ".join(sorted(qset)) or "-")]
     all_text = "\n".join(t for _, t in files).lower()
-    missing = [t for t in idents if t.lower() not in all_text]
+    missing = [t for t in specific if t.lower() not in all_text]
     if missing:
         out.append("Not found in any file: %s (a name the issue asks you to add, or a different spelling)"
                    % ", ".join(missing))
@@ -267,8 +274,9 @@ def main(argv):
     if ranked:
         out.append("Source files (best first; similar scores = equally likely, compare them):")
         for n, (p, text, s) in enumerate(ranked[:TOP_FILES], 1):
-            tie = "  [about equal to #1]" if n > 1 and s >= 0.9 * ranked[0][2] else ""
-            defs = defined_terms(text, specific)
+            # a tie only means something when #1 matched well; weak matches are all "equal"
+            tie = "  [about equal to #1]" if n > 1 and ranked[0][2] >= 2.0 and s >= 0.9 * ranked[0][2] else ""
+            defs = pinning(p, text)
             out.append("%d. %s  (score %.1f)%s%s" % (n, p, s, tie, ("  defines " + ", ".join(defs)) if defs else ""))
             lines_out, best = matching_defs(text, qset)
             out += lines_out if n <= 3 else lines_out[:1]
