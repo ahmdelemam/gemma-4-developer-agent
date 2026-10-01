@@ -82,6 +82,14 @@ def state_header(root, tmp, terms):
     if prev:
         lines.append("Earlier searches in this task: " + " | ".join(prev[-5:]))
     try:
+        with open(os.path.join(tmp, ".find_code_missing"), encoding="utf-8") as fh:
+            gone = list(dict.fromkeys(l.strip() for l in fh if l.strip()))
+    except OSError:
+        gone = []
+    if gone:
+        lines.append("Not in the Python code (earlier searches found no .py file containing them; do not search "
+                     "the code for them again): " + ", ".join(gone[-12:]))
+    try:
         with open(hist, "a", encoding="utf-8") as fh:
             fh.write(" ".join(terms)[:200] + "\n")
     except OSError:
@@ -269,6 +277,16 @@ def main(argv):
     if missing:
         out.append("Not found in any file: %s (a name the issue asks you to add, or a different spelling)"
                    % ", ".join(missing))
+    # numbers, issue refs and phrases that no file contains: dead ends worth remembering across context resets
+    absent = [t for t in terms if not IDENT.fullmatch(t) and len(t) >= 3 and t.lower() not in all_text]
+    if absent:
+        out.append("Not in any .py file: %s" % ", ".join(absent))
+    if missing or absent:
+        try:
+            with open(os.path.join(tmp, ".find_code_missing"), "a", encoding="utf-8") as fh:
+                fh.write("".join(t[:60] + "\n" for t in missing + absent))
+        except OSError:
+            pass
     ranked = rank(src, boost=True)
     reads = []
     if ranked:
