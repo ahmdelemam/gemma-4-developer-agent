@@ -163,9 +163,12 @@ def find_tests(root, tmp, changed_src, diffs):
         if is_test_file(rel) and os.path.isfile(os.path.join(root, rel)):
             score[rel] = score.get(rel, 0) + w
     for rel in changed_src:
-        log = git(root, "log", "-n", "30", "--full-diff", "--format=", "--name-only", "--", rel)
-        for f in log.splitlines():
-            add(f.strip(), 2)
+        log = git(root, "log", "-n", "30", "--full-diff", "--format=@@%h", "--name-only", "--", rel)
+        for commit in re.split(r"^@@\w+$", log, flags=re.M)[1:]:
+            names = [f.strip() for f in commit.splitlines() if f.strip()]
+            if len(names) <= 15:  # a sweeping commit (formatting, renames) says nothing about coverage
+                for f in names:
+                    add(f, 2)
     keys = []
     for rel in changed_src:
         mod = module_name(rel)
