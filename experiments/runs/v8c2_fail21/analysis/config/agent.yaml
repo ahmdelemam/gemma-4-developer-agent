@@ -1,0 +1,20 @@
+name: swe_agent
+model: gemma-4-31b-it-qat-w4a16-ct
+description: Single-loop SWE agent (v1). Grep-first, small edits, verify, submit.
+instruction: !include prompts/system.md
+tools:
+  - run_command
+  - read_file
+  - edit_file
+  - get_status
+  - submit_patch
+  # Kept attached because the harness advertises them in the task prompt; calling a
+  # tool that is not attached raises inside ADK and loses the patch.
+  - get_code_neighbors
+  - search_similar_code
+  - get_code_subgraph
+  # write_file omitted: "/tmp/x" resolves to /workspace/tmp/x and pollutes the patch.
+# In-sandbox scripts via run_skill_script (each call counts toward max_tool_calls).
+skills:
+  - skills/swe-kit
+generate_content_config: !include configs/sampling.yaml
