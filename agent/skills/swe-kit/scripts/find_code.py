@@ -3,7 +3,8 @@
 Usage: find_code.py TERM [TERM ...]
 Terms are identifiers, module names or error text. Ranks source files with BM25 over identifier
 tokens (snake_case and CamelCase are split) plus file-path matches, then shows the matching
-functions/classes (async included) under each file. Stdlib only; always exits 0.
+functions/classes (async included) under each file, a ready `sed -n` read command for the top 3, and the terms
+that appear in no file. Stdlib only; always exits 0.
 """
 import math
 import os
@@ -62,25 +63,14 @@ def sandbox_tmp(root):
     return sibling if os.path.isdir(sibling) else "/tmp"
 
 
-def install_copy(tmp):
-    """Save this script as <tmp>/find_code.py so later searches can use a plain run_command."""
-    try:
-        me = os.path.abspath(__file__)
-        dest = os.path.join(tmp, "find_code.py")
-        if os.path.abspath(dest) != me:
-            with open(me, encoding="utf-8") as src, open(dest, "w", encoding="utf-8") as out:
-                out.write(src.read())
-    except (OSError, NameError):
-        pass
-
-
 def state_header(root, tmp, terms):
     """Edits so far + earlier searches: after a context reset this is what the agent has done."""
     lines = []
     try:
-        r = subprocess.run(["git", "diff", "--stat"], cwd=root, capture_output=True, text=True, timeout=20)
+        r = subprocess.run(["git", "-c", "core.fileMode=false", "diff", "--stat"], cwd=root, capture_output=True, text=True, timeout=20)
         stat = r.stdout.strip().splitlines()
-        lines.append("Your edits so far: " + ("; ".join(l.strip() for l in stat[-6:]) if stat else "none"))
+        lines.append("Your edits so far: " + ("; ".join(l.strip() for l in stat[-6:]) if stat else "none")
+                     + (" (you already edited: continue from these edits, check them with `git diff`)" if stat else ""))
     except (OSError, subprocess.SubprocessError):
         pass
     hist = os.path.join(tmp, ".find_code_history")
@@ -186,6 +176,12 @@ def defs_in(text):
     return lines, spans
 
 
+def defined_terms(text, terms):
+    """Terms this file defines as a function or class (exact name, case-insensitive)."""
+    names = {m.group(3).lower() for m in (DEF.match(l) for l in text.splitlines()) if m}
+    return [t for t in terms if t.lower() in names]
+
+
 def matching_defs(text, qset):
     lines, spans = defs_in(text)
     line_hits = [len(qset & set(tokens(l))) for l in lines]
@@ -198,6 +194,7 @@ def matching_defs(text, qset):
             # prefer the innermost (smallest) span on ties
             ranked.append((score, -(end - start), start, kind, name, sig, body_hit))
     ranked.sort(reverse=True)
+    best = (ranked[0][2], ranked[0][2] - ranked[0][1]) if ranked else None  # (start, end) of the best def
     seen, out = set(), []
     for score, _, start, kind, name, sig, body_hit in ranked:
         if name in seen:
@@ -207,17 +204,17 @@ def matching_defs(text, qset):
         out.append("   L%d %s  [%d matching lines]" % (start + 1, sig, body_hit))
         if len(out) == DEFS_PER_FILE:
             break
-    return out
+    return out, best
 
 
 def main(argv):
-    terms = [a for a in argv if a.strip() and a != "--"]
+    terms = [a.strip().strip("'\"`").strip() for a in argv if a.strip() and a != "--"]
+    terms = [t for t in terms if t]
     if not terms:
         print("Usage: find_code.py TERM [TERM ...]  (names, module names or error text from the issue)")
         return
     root = find_root()
     tmp = sandbox_tmp(root)
-    install_copy(tmp)
     header = state_header(root, tmp, terms)
     files = scan(root)
     query = Counter()
@@ -239,25 +236,50 @@ def main(argv):
     src = [(p, t) for p, t in files if not is_test(p)]
     tst = [(p, t) for p, t in files if is_test(p)]
 
-    def rank(group):
+    idents = [t for t in terms if IDENT.fullmatch(t)]
+    # specific names (snake_case, CamelCase, CONSTANT) say where code lives; plain words like "width" don't
+    specific = [t for t in idents if "_" in t or any(c.isupper() for c in t)]
+
+    def rank(group, boost=False):
         docs = []
         for p, t in group:
             path_toks = tokens(p[:-3].replace("/", " "))
             docs.append(tokens(t) + path_toks * 3)
         scores = bm25(docs, query)
+        if boost and specific:
+            # a file that defines a named function/class is where that name lives
+            top = max(scores) if scores else 0
+            for i, (p, t) in enumerate(group):
+                if scores[i] > 0 and defined_terms(t, specific):
+                    scores[i] += 0.5 * top
         order = sorted(range(len(group)), key=lambda i: -scores[i])
         return [(group[i][0], group[i][1], scores[i]) for i in order if scores[i] > 0]
 
     out = header + ["find_code: %d source files, %d test files (paths relative to the repo root); terms: %s"
            % (len(src), len(tst), ", ".join(sorted(qset)) or "-")]
-    ranked = rank(src)
+    all_text = "\n".join(t for _, t in files).lower()
+    missing = [t for t in idents if t.lower() not in all_text]
+    if missing:
+        out.append("Not found in any file: %s (a name the issue asks you to add, or a different spelling)"
+                   % ", ".join(missing))
+    ranked = rank(src, boost=True)
+    reads = []
     if ranked:
-        out.append("Source files (best first):")
+        out.append("Source files (best first; similar scores = equally likely, compare them):")
         for n, (p, text, s) in enumerate(ranked[:TOP_FILES], 1):
-            out.append("%d. %s  (score %.1f)" % (n, p, s))
-            out += matching_defs(text, qset)
+            tie = "  [about equal to #1]" if n > 1 and s >= 0.9 * ranked[0][2] else ""
+            defs = defined_terms(text, specific)
+            out.append("%d. %s  (score %.1f)%s%s" % (n, p, s, tie, ("  defines " + ", ".join(defs)) if defs else ""))
+            lines_out, best = matching_defs(text, qset)
+            out += lines_out if n <= 3 else lines_out[:1]
+            if n <= 3:
+                start = max(1, (best[0] + 1 - 5) if best else 1)
+                reads.append("sed -n '%d,%dp' %s" % (start, start + 80, p))
     else:
         out.append("No source file matches these terms.")
+    if reads:
+        out.append("Read the top candidates with run_command (one call each), not only #1:")
+        out += ["   " + r for r in reads]
 
     if phrases:
         hits = []
@@ -276,7 +298,7 @@ def main(argv):
     if not ranked and not tests:
         out.append("Try other terms: exact function/class names, option names or error text from the issue.")
 
-    footer = "Search again with run_command: python3 /tmp/find_code.py TERM [TERM ...]"
+    footer = "Search again with run_skill_script (same skill and file_path, new terms) only for a new name."
     limit = MAX_CHARS - len(footer) - 1
     text = "\n".join(out)
     if len(text) > limit:
