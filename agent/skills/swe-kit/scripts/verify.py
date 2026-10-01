@@ -6,10 +6,13 @@ Usage: verify.py [TEST_FILE ...]   (no arguments: the tests that cover the chang
 2. Every changed module compiles and imports.
 3. The old code you replaced that still exists elsewhere (a fix that must be applied in several places).
 4. /tmp/repro.py, if it exists.
-5. The covering tests. A failing test is rerun on a clean copy of the original code, so the report separates
-   failures your change caused from failures that were already there.
-Ends with "OK: ..." or "PROBLEMS: ...". Stdlib only; always exits 0.
+5. The covering tests (tests changed with the same files in git history, tests importing the changed module or naming
+   the changed functions, tests mentioning the names this task searched for). A failing test is rerun on a clean copy
+   of the original code, so only failures your change caused count.
+Ends with "OK", "UNVERIFIED" (no test ran) or "PROBLEMS" (repro still failing, new test failures, import errors,
+forbidden/scratch files, or a replaced name still used elsewhere). Stdlib only; always exits 0.
 """
+import difflib
 import os
 import re
 import shutil
@@ -26,6 +29,7 @@ TEST_DIRS = {"tests", "test", "testing"}
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "env", "build", "dist", "site-packages",
              ".tox", ".nox", ".mypy_cache", ".pytest_cache", "docs", "doc", "docs_src", "examples", ".eggs"}
 FORBIDDEN = re.compile(r"(^|/)(conftest\.py|pytest\.ini|pyproject\.toml|setup\.cfg|setup\.py|tox\.ini)$|^\.github/")
+STRINGS = re.compile(r"'[^'\n]*'|\"[^\"\n]*\"")  # string literals on one line
 SCRATCH = re.compile(r"(^|/)(repro|reproduce|scratch|tmp|temp|debug|test_fix|check)[^/]*\.py$|^[^/]+\.(txt|log|orig|rej)$")
 
 
@@ -127,31 +131,66 @@ def diff_lines(root):
     return out
 
 
-def find_tests(root, changed_src, diffs):
-    """Test files that import the changed modules or use the changed functions, best first."""
+def is_test_file(rel):
+    """A runnable pytest file: test_*.py / *_test.py, not benchmarks or helpers like tests/main.py."""
+    base = rel.rsplit("/", 1)[-1]
+    return ((base.startswith("test_") or base.endswith("_test.py")) and base.endswith(".py")
+            and not re.search(r"(^|/)benchmarks?/", rel))
+
+
+def search_terms(tmp):
+    """(compound names, all words) from this task's find_code searches (its history file). Compound names are
+    looked for in test code; every word of 4+ letters is matched against test file paths (test_header_params)."""
+    try:
+        with open(os.path.join(tmp, ".find_code_history"), encoding="utf-8") as fh:
+            words = re.findall(r"[A-Za-z_][A-Za-z0-9_]{3,}", fh.read())
+    except OSError:
+        return [], []
+    compound = sorted({w for w in words if "_" in w or any(c.isupper() for c in w[1:])})
+    parts = set()
+    for w in words:
+        parts |= {p.lower() for p in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", w) if len(p) >= 4}
+    return compound, sorted(parts)
+
+
+def find_tests(root, tmp, changed_src, diffs):
+    """Test files that cover the changed code, best first: tests changed in the same commits as the changed
+    files (the strongest signal), tests that import the changed module or name its changed functions, and
+    tests that mention names this task searched for."""
+    score = {}
+
+    def add(rel, w):
+        if is_test_file(rel) and os.path.isfile(os.path.join(root, rel)):
+            score[rel] = score.get(rel, 0) + w
+    for rel in changed_src:
+        log = git(root, "log", "-n", "30", "--full-diff", "--format=", "--name-only", "--", rel)
+        for f in log.splitlines():
+            add(f.strip(), 2)
     keys = []
     for rel in changed_src:
         mod = module_name(rel)
         last = mod.rsplit(".", 1)[-1]
         keys.append((mod, 3))
         if "." in mod:
-            pkg = mod.rsplit(".", 1)[0]
-            keys.append(("from %s import %s" % (pkg, last), 3))
-        keys += [(n, 1) for n in diffs.get(rel, ([], [], set()))[2] if len(n) > 3]
-    scored = []
+            keys.append(("from %s import %s" % (mod.rsplit(".", 1)[0], last), 3))
+        keys += [(n, 2) for n in diffs.get(rel, ([], [], set()))[2] if len(n) > 3]
+    compound, words = search_terms(tmp)
+    keys += [(t, 1) for t in compound]
     bases = {module_name(r).rsplit(".", 1)[-1] for r in changed_src}
     for rel in py_files(root):
-        if not is_test(rel) or rel.endswith("conftest.py"):
+        if not is_test_file(rel):
             continue
         text = read(root, rel)
         s = sum(w for k, w in keys if k in text)
+        path_words = set(re.findall(r"[a-z]{4,}", rel.lower()))
+        s += 2 * sum(1 for w in words if w in path_words or w + "s" in path_words)
         name = rel.rsplit("/", 1)[-1][:-3]
         if any(name in ("test_" + b, b + "_test") for b in bases):
             s += 5
         if s:
-            scored.append((s, rel))
-    scored.sort(key=lambda x: (-x[0], x[1]))
-    return [r for _, r in scored[:4]]
+            add(rel, s)
+    ranked = sorted(score.items(), key=lambda x: (-x[1], x[0]))
+    return [r for r, _ in ranked[:5]]
 
 
 def pytest(cwd, targets, timeout, env=None):
@@ -192,7 +231,7 @@ def baseline_failures(root, tmp, ids):
 def main(argv):
     root = find_root()
     tmp = sandbox_tmp(root)
-    out, problems, notes = [], [], []
+    out, problems, notes, unverified = [], [], [], []
 
     # 1. what changed
     status = [l for l in git(root, "status", "--porcelain", "--untracked-files=all").splitlines() if l.strip()]
@@ -251,23 +290,35 @@ def main(argv):
     if leftovers:
         notes.append("the code you replaced still exists here; check whether it needs the same change:\n   "
                      + "\n   ".join(leftovers[:6]))
-    # a name you replaced in the changed lines but that is still used elsewhere (sibling call sites, renames)
+    # Rename-style change: a changed line swapped one compound name (snake_case / CamelCase) for another, but the
+    # old name is still used in code elsewhere (sibling call sites, a multi-file rename).
     still = []
     for rel, (removed, added, _) in diffs.items():
-        gone = set(re.findall(r"\b[A-Za-z_]\w{4,}\b", "\n".join(removed))) - set(re.findall(r"\b[A-Za-z_]\w*\b", "\n".join(added)))
-        for name in sorted(gone)[:5]:
+        gone = set()
+        for r in removed:
+            pair = max(added, key=lambda a: difflib.SequenceMatcher(None, r.strip(), a.strip()).ratio(), default=None)
+            if pair is None or difflib.SequenceMatcher(None, r.strip(), pair.strip()).ratio() < 0.6:
+                continue
+            code_part = STRINGS.sub("", r.split("#", 1)[0])
+            names = {n for n in re.findall(r"\b[A-Za-z_]\w{4,}\b", code_part) if "_" in n.strip("_") or re.search(r"[a-z][A-Z]", n)}
+            gone |= names - set(re.findall(r"\b[A-Za-z_]\w*\b", pair))
+        for name in sorted(gone)[:4]:
             hits = []
             for other in sources:
                 text = read(root, other)
                 if name not in text:
                     continue
-                hits += ["%s:%d" % (other, i) for i, l in enumerate(text.splitlines(), 1)
-                         if re.search(r"\b%s\b" % re.escape(name), l) and not re.match(r"\s*(def|class)\s", l)]
+                for i, l in enumerate(text.splitlines(), 1):
+                    code_l = STRINGS.sub("", l.split("#", 1)[0])
+                    if (re.search(r"\b%s\b" % re.escape(name), code_l) and not re.match(r"\s*(def|class)\s", l)
+                            and not re.match(r"\s*%s\s*[:=]" % re.escape(name), l)):
+                        hits.append("%s:%d" % (other, i))
             if hits:
                 still.append("`%s` (you replaced it in %s) is still used at %s%s"
-                             % (name, rel, ", ".join(hits[:5]), " ..." if len(hits) > 5 else ""))
+                             % (name, rel, ", ".join(hits[:6]), " ..." if len(hits) > 6 else ""))
     if still:
-        notes.append("check whether these places need the same change:\n   " + "\n   ".join(still[:4]))
+        problems.append("possible missed sites; read each line and apply the same change if it is the same case: "
+                        + "; ".join(still[:3]))
 
     # 4. repro
     repro = os.path.join(tmp, "repro.py")
@@ -275,16 +326,25 @@ def main(argv):
         code, msg = run([PY, repro], root, 20)
         tail = "\n".join(msg.strip().splitlines()[-8:])
         out.append("Repro (/tmp/repro.py): %s\n%s" % ("timed out" if code is None else "exit %s" % code, tail))
+        if code != 0:
+            problems.append("the repro still fails (%s) after your change: the issue is not fixed yet, or "
+                            "/tmp/repro.py itself is broken" % ("timed out" if code is None else "exit %s" % code))
 
-    # 5. tests
-    targets = [a for a in argv if a.strip()] or find_tests(root, src_py, diffs)
+    # 5. tests (arguments that are not test files are ignored)
+    asked = [a.strip() for a in argv if a.strip()]
+    targets = [a for a in asked if is_test_file(a.split("::")[0]) and os.path.isfile(os.path.join(root, a.split("::")[0]))]
+    if asked and len(targets) < len(asked):
+        notes.append("ignored arguments that are not test files: " + ", ".join(a for a in asked if a not in targets))
+    targets = targets or find_tests(root, tmp, src_py, diffs)
     if not targets:
-        notes.append("no test file imports the changed modules; pass test files as arguments to run them")
+        unverified.append("no test file covers the changed modules")
     else:
         code, tout, failed, summary = pytest(root, targets, 50)
         out.append("Tests: %s -> %s" % (", ".join(targets), summary or ("timed out" if code is None else tout.strip()[-300:])))
         if code is None:
-            notes.append("the tests timed out; pass fewer test files")
+            unverified.append("the tests timed out")
+        elif not re.search(r"\d+ (passed|failed)", summary):
+            unverified.append("no test ran (%s)" % (summary or "no result"))
         elif failed:
             before = baseline_failures(root, tmp, failed[:30]) if left() > 25 else None
             if before is None:
@@ -308,8 +368,13 @@ def main(argv):
     text = "\n".join(out + ["Note: " + n for n in notes])
     if len(text) > MAX_CHARS:
         text = text[:MAX_CHARS].rsplit("\n", 1)[0] + "\n[truncated]"
-    final = ("PROBLEMS: " + " | ".join(problems)) if problems else \
-        "OK: imports fine, no new test failures. Submit with submit_patch if the repro shows the issue is fixed."
+    if problems:
+        final = "PROBLEMS: " + " | ".join(problems)
+    elif unverified:
+        final = ("UNVERIFIED: " + "; ".join(unverified) + ". Run verify again with the test files that cover your "
+                 "change as args (e.g. [\"tests/test_x.py\"]).")
+    else:
+        final = "OK: imports fine, %sno new test failures. Submit with submit_patch." % ("repro passes, " if os.path.isfile(repro) else "")
     print(text + "\n" + final)
 
 

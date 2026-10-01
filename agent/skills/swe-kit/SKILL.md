@@ -18,4 +18,5 @@ scripts/verify.py (args: [] or a list of test files)
 - Run it after your last edit. It lists the changed files, checks that changed modules import, flags edited
   test/config files and scratch files, shows where the code you replaced still exists, runs /tmp/repro.py and the
   tests that cover the change, and reruns failing tests on the original code so only failures you caused count.
-- Ends with OK or PROBLEMS.
+- Ends with OK, UNVERIFIED (no test ran: pass the covering test files as args) or PROBLEMS (repro still failing,
+  new test failures, import errors, forbidden/scratch files, or a replaced name still used elsewhere).
