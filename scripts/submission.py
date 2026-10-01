@@ -46,11 +46,26 @@ def load_env() -> dict[str, str]:
     return env
 
 
+def skill_files() -> list[str]:
+    """Files of the skill dirs listed under `skills:` in agent.yaml. The prompt tells the model to call
+    run_skill_script, so a zip without them would make the agent call a tool that does not exist."""
+    dirs, in_skills = [], False
+    for line in (AGENT / "agent.yaml").read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith((" ", "-")):
+            in_skills = line.startswith("skills:")
+        elif in_skills and line.strip().startswith("- "):
+            dirs.append(line.strip()[2:].strip().strip("'\""))
+    return sorted(p.relative_to(AGENT).as_posix() for d in dirs for p in (AGENT / d).rglob("*")
+                  if p.is_file() and "__pycache__" not in p.parts and p.name != "desktop.ini")
+
+
 def pack() -> None:
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.unlink(missing_ok=True)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
-        for rel in FILES:
+        for rel in FILES + skill_files():
             z.write(AGENT / rel, rel)
     print(f"Wrote {OUT}")
     with zipfile.ZipFile(OUT) as z:
