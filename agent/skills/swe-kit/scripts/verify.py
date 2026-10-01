@@ -7,8 +7,8 @@ Usage: verify.py [TEST_FILE ...]   (no arguments: the tests that cover the chang
 3. The old code you replaced that still exists elsewhere (a fix that must be applied in several places).
 4. /tmp/repro.py, if it exists.
 5. The covering tests (tests changed with the same files in git history, tests importing the changed module or naming
-   the changed functions, tests mentioning the names this task searched for). A failing test is rerun on a clean copy
-   of the original code, so only failures your change caused count.
+   the changed functions, tests mentioning the names this task searched for). A failing test file is rerun on a clean
+   copy of the original code, so only failures your change caused count.
 Ends with "OK", "UNVERIFIED" (no test ran) or "PROBLEMS" (repro still failing, new test failures, import errors,
 forbidden/scratch files, or a replaced name still used elsewhere). Stdlib only; always exits 0.
 """
@@ -211,26 +211,55 @@ def failure_excerpt(out, test_id, n=22):
     return "\n".join(lines[-n:])
 
 
-def baseline_failures(root, tmp, ids):
-    """Which of these tests also fail on the original code (a clean checkout of HEAD)."""
-    base = tempfile.mkdtemp(prefix="verify_base_", dir=tmp if os.path.isdir(tmp) else None)
-    os.rmdir(base)
-    code, out = run(["git", "worktree", "add", "--detach", "-f", base, "HEAD"], root, 30)
-    if code != 0:
+class Original:
+    """A clean checkout of HEAD (the original code), made on first use and removed at the end."""
+
+    def __init__(self, root, tmp):
+        self.root, self.tmp, self.path, self.failed = root, tmp, None, False
+
+    def get(self):
+        if self.path is None and not self.failed:
+            base = tempfile.mkdtemp(prefix="verify_base_", dir=self.tmp if os.path.isdir(self.tmp) else None)
+            os.rmdir(base)
+            code, _ = run(["git", "worktree", "add", "--detach", "-f", base, "HEAD"], self.root, 30)
+            self.path, self.failed = (base, False) if code == 0 else (None, True)
+        return self.path
+
+    def env(self):
+        paths = [self.path] + ([os.path.join(self.path, "src")] if os.path.isdir(os.path.join(self.path, "src")) else [])
+        return dict(os.environ, PYTHONPATH=os.pathsep.join(paths + [os.environ.get("PYTHONPATH", "")]).rstrip(os.pathsep))
+
+    def close(self):
+        if self.path:
+            for cmd in (["git", "worktree", "remove", "--force", self.path], ["git", "worktree", "prune"]):
+                try:
+                    subprocess.run(cmd, cwd=self.root, capture_output=True, timeout=15)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+
+
+def baseline_failures(orig, ids):
+    """Which of these tests also fail on the original code. Whole failing files are rerun, so collection errors (a
+    missing optional dependency) and long failure lists compare correctly."""
+    base = orig.get()
+    if base is None:
         return None
-    try:
-        paths = [base] + ([os.path.join(base, "src")] if os.path.isdir(os.path.join(base, "src")) else [])
-        env = dict(os.environ, PYTHONPATH=os.pathsep.join(paths + [os.environ.get("PYTHONPATH", "")]).rstrip(os.pathsep))
-        _, _, failed, _ = pytest(base, ids, 40, env)
-        return set(failed)
-    finally:
-        run(["git", "worktree", "remove", "--force", base], root, 20)
-        run(["git", "worktree", "prune"], root, 10)
+    files = sorted({i.split("::")[0] for i in ids})
+    _, _, failed, _ = pytest(base, files, 40, orig.env())
+    return set(failed)
 
 
 def main(argv):
     root = find_root()
     tmp = sandbox_tmp(root)
+    orig = Original(root, tmp)
+    try:
+        check(root, tmp, orig, argv)
+    finally:
+        orig.close()
+
+
+def check(root, tmp, orig, argv):
     out, problems, notes, unverified = [], [], [], []
 
     # 1. what changed
@@ -346,7 +375,7 @@ def main(argv):
         elif not re.search(r"\d+ (passed|failed)", summary):
             unverified.append("no test ran (%s)" % (summary or "no result"))
         elif failed:
-            before = baseline_failures(root, tmp, failed[:30]) if left() > 25 else None
+            before = baseline_failures(orig, failed) if left() > 25 else None
             if before is None:
                 problems.append("%d failing test(s) (could not compare with the original code): %s"
                                 % (len(failed), ", ".join(failed[:5])))
