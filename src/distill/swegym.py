@@ -152,8 +152,9 @@ def grade(statuses: dict[str, str], f2p: list[str], p2p: list[str], *, gold: boo
 
 
 # --------------------------------------------------------------------------- SFT export
-def conversations(llm_calls: list[dict]) -> list[tuple[list[dict], list | None, dict]]:
-    """Rebuild (messages, tools, last response) segments from run_eval.RawCapture's delta-coded calls.
+def conversations(llm_calls: list[dict]) -> list[tuple[list[dict], list | None, dict, list[int]]]:
+    """Rebuild (messages, tools, last response, call indices) segments from run_eval.RawCapture's
+    delta-coded calls.
 
     Each call stores the messages it shares with the previous call by count (`keep`) plus the new
     ones (`append`). A call that keeps less than the previous call sent starts a new segment: ADK
@@ -163,15 +164,18 @@ def conversations(llm_calls: list[dict]) -> list[tuple[list[dict], list | None, 
     messages: list[dict] = []
     tools = None
     last_resp = None
-    for call in llm_calls:
+    idx: list[int] = []
+    for i, call in enumerate(llm_calls):
         if call.get("tools") is not None:
             tools = call["tools"]
         if messages and call.get("keep", 0) < len(messages) and last_resp is not None:
-            segments.append((messages, tools, last_resp))
+            segments.append((messages, tools, last_resp, idx))
+            idx = []
         messages = messages[: call.get("keep", 0)] + list(call.get("append") or [])
         last_resp = call.get("response")
+        idx.append(i)
     if messages and last_resp is not None:
-        segments.append((messages, tools, last_resp))
+        segments.append((messages, tools, last_resp, idx))
     return segments
 
 
@@ -213,19 +217,42 @@ def _kind(messages: list[dict]) -> str:
     return "summary" if text.lstrip().startswith(SUMMARY_PROMPT) else "agent"
 
 
-def sft_records(bundle: dict, prompt_minutes: str = "6") -> list[dict]:
+REPLAYED = "replayed after compaction"
+
+
+def sft_records(bundle: dict, prompt_minutes: str = "6", masks: dict[int, str] | None = None,
+                mask_replays: bool = True) -> list[dict]:
     """Training conversations from one attempt bundle: hints removed from the prompt and the time
-    allowance set to the Kaggle budget (eval_config max_time_minutes, rendered like swegemma does)."""
+    allowance set to the Kaggle budget (eval_config max_time_minutes, rendered like swegemma does).
+
+    Every assistant message gets `weight` (1 = train on it, 0 = context only; OpenAI's fine-tuning
+    convention) and each record lists the masked turns in `masked` ({message index, call, reason}).
+    Masked: the turns ADK keeps from before a compaction (the model produced them in the previous
+    conversation, which already trains them) and the model calls in `masks` (dataset.turn_masks)."""
     d = bundle.get("distill") or {}
     section = d.get("hint_section") or ""
     hints = ((bundle.get("task") or {}).get("hints_text") or "").strip()
+    masks = masks or {}
     out = []
-    for j, (messages, tools, resp) in enumerate(conversations(bundle.get("llm_calls") or [])):
+    for j, (messages, tools, resp, idx) in enumerate(conversations(bundle.get("llm_calls") or [])):
         final = _assistant(resp)
         msgs = [dict(m) for m in messages] + ([final] if final else [])
         for m in msgs:
             if m.get("role") in ("user", "system"):
                 m["content"] = _strip(m.get("content"), section, prompt_minutes)
+            if m.get("role") == "assistant" and m.get("reasoning") == m.get("reasoning_content"):
+                m.pop("reasoning", None)  # vLLM echoes the thought under both names
+        # The last len(own) assistant messages are this segment's own calls; any before them are replays.
+        asst = [k for k, m in enumerate(msgs) if m.get("role") == "assistant"]
+        own = idx if final else idx[:-1]
+        replays = max(len(asst) - len(own), 0)
+        masked = []
+        for n, k in enumerate(asst):
+            call = own[n - replays] if n >= replays and n - replays < len(own) else None
+            why = (REPLAYED if mask_replays else None) if n < replays else masks.get(call) if call is not None else None
+            msgs[k]["weight"] = 0 if why else 1
+            if why:
+                masked.append({"message": k, "call": call, "reason": why})
         text = json.dumps(msgs, ensure_ascii=False)
         out.append({
             "id": f"{bundle['summary']['instance_id']}.s{j}",
@@ -240,6 +267,8 @@ def sft_records(bundle: dict, prompt_minutes: str = "6") -> list[dict]:
             "hint_leak": bool(section) and len(hints) >= 40 and hints[:40] in text,
             "mentions_hint": bool(section) and mentions_hint(bundle.get("llm_calls") or []),
             "kaggle_minutes": round(kaggle_seconds(bundle.get("llm_calls") or []) / 60, 2),
+            "calls": own,
+            "masked": masked,
             "messages": msgs,
             "tools": tools,
         })
