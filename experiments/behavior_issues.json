@@ -922,6 +922,29 @@
      "note": "call 16 restates call 15's thought (`The issue is that Dependant's properties ...`) before editing"
     }
    ]
+  },
+  {
+   "id": "B25",
+   "title": "Degenerate repetition inside a thought (one line repeated until the budget)",
+   "category": "generation",
+   "severity": "low",
+   "status": "watch with thinking on (v10+)",
+   "what": "With thinking on, a thought collapses into repeating the same line (e.g. listing a search it already ran, followed by '(already did)') until the thinking budget cuts it. Known Gemma 4 attractor; low temperature makes reasoning loops more likely (arXiv 2512.12895).",
+   "cost": "About 2,000 wasted tokens (~50 s) per occurrence; in v10 it came right before an empty submit on an unsolvable task.",
+   "mitigation": "thinking_budget 2048 bounds it. Upstream cause is dead-end searches repeated after compaction (B10/B20): v11 find_code remembers terms no .py file contains. Temperature 1.0 or presence_penalty only if it becomes common.",
+   "ft_target": "Thoughts that conclude and act (or give up cleanly) instead of enumerating past attempts.",
+   "detector": "One identical non-empty line repeated 8+ times in a row inside a thought.",
+   "facts": [
+    "v10: 1 of ~650 calls (rich_3105 call 43, one line x77)."
+   ],
+   "evidence": [
+    {
+     "run": "v10_fail21",
+     "task": "rich_3105",
+     "calls": "43",
+     "note": "after ~15 searches for '3104' found nothing (repeated after each compaction), the thought repeats `I'll try git log --all --grep=\"3104\". (already did)` 77 times, cut at ~2,060 tokens; then an empty submit_patch"
+    }
+   ]
   }
  ]
 }

@@ -105,6 +105,18 @@ def _action(tool: str, args: object) -> str:
     return "%s %s" % (tool, json.dumps(args, ensure_ascii=False, sort_keys=True))
 
 
+def _max_repeat(text: str) -> int:
+    """Longest run of one identical non-empty line (degenerate repetition inside a thought)."""
+    best = run = 0
+    prev = None
+    for line in (l.strip() for l in text.splitlines()):
+        if not line:
+            continue
+        run = run + 1 if line == prev else 1
+        best, prev = max(best, run), line
+    return best
+
+
 def steps(bundle: dict, full: bool = False) -> list[dict]:
     """One row per model call: the tool call it made (or its text), the result, and harness events before it."""
     calls = bundle.get("llm_calls") or []
@@ -139,7 +151,7 @@ def steps(bundle: dict, full: bool = False) -> list[dict]:
                 "out_tokens": usage.get("completion_tokens"), "in_tokens": usage.get("prompt_tokens"),
                 "finish": ch.get("finish_reason"), "text": _clip(text, 4000 if full else 600),
                 "reasoning_chars": len(thought), "budget": budget,
-                "thought_head": thought[:400]}
+                "thought_head": thought[:400], "thought_repeat": _max_repeat(thought)}
         if full and thought:
             base["reasoning"] = _clip(thought, 6000)
         tcs = msg.get("tool_calls") or []
@@ -313,6 +325,12 @@ def detect(bundle: dict) -> list[dict]:
         prev = cur if len(cur) >= 150 else None
     if loops:
         occ.append(_occ("B24", loops, "%d thought(s) nearly repeat the previous thought" % len(loops)))
+
+    # B25 degenerate repetition: one line repeated 8+ times in a row inside a thought (v10 rich_3105 call 43)
+    deg = [s for s in st if s.get("kind") == "step" and (s.get("thought_repeat") or 0) >= 8]
+    if deg:
+        occ.append(_occ("B25", [s["call"] for s in deg], "%d thought(s) repeat one line; worst x%d" % (
+            len(deg), max(s["thought_repeat"] for s in deg))))
 
     # B17 leaves the task
     esc = [(s["call"], ESCAPE_RE.search(_cmd(s)).group(0).strip()) for s in tool_steps if ESCAPE_RE.search(_cmd(s))]
