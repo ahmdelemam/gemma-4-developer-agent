@@ -12,6 +12,7 @@ keep every trajectory for SFT (the Modal counterpart of colab.py).
     python scripts/modal.py follow --profile acc1 --run-id sg_s1   # status + sync results until the session ends
     python scripts/modal.py tasks --max-files 2 --count 1650       # SWE-Gym subset file for launch --tasks
     python scripts/modal.py export [--resolved-only] [--max-kaggle-minutes 6]  # bundles -> SFT jsonl
+    python scripts/modal.py export --hf data/hf_rft [--push user/repo]   # RFT set as a Hugging Face dataset
 
 One account = one Modal profile (`modal token set --token-id ... --token-secret ... --profile acc1`).
 Each account has its own volumes, so give each session its own --run-id and --shard.
@@ -266,9 +267,13 @@ def cmd_follow(args: argparse.Namespace) -> int:
 
 
 def cmd_export(args: argparse.Namespace) -> int:
-    """Training conversations from pulled bundles, hints removed from the prompts (swegym.sft_records)."""
+    """Training conversations from pulled bundles, hints removed from the prompts (swegym.sft_records).
+    With attempts.jsonl next to the bundles (`unify`), each assistant turn carries `weight` (0 = masked
+    turn, dataset.turn_masks). --hf writes a Hugging Face dataset folder instead of one jsonl."""
     from distill import swegym
 
+    if args.hf:
+        return _export_hf(args)
     runs = [Path(r) for r in args.runs] or sorted(p for p in LOCAL_OUT.iterdir() if (p / "tasks").is_dir())
     out = Path(args.out)
     # Filters apply per attempt (all its conversations stay or go together); then --max-per-task keeps the
@@ -276,21 +281,25 @@ def cmd_export(args: argparse.Namespace) -> int:
     picked: dict[str, list[tuple]] = {}
     n_attempts = 0
     rft: dict[str, dict] = {}
-    if args.rft:  # the dashboard's RFT rule (dataset.rft_rejections), from attempts.jsonl next to the bundles
-        for run in runs:
-            led = run / "attempts.jsonl"
-            if not led.is_file():
+    rows: dict[str, dict] = {}
+    for run in runs:  # unify's per-attempt rows: the RFT rule (dataset.rft_rejections) and the turn masks
+        led = run / "attempts.jsonl"
+        if not led.is_file():
+            if args.rft:
                 raise SystemExit(f"--rft needs {led}: export from data/distilled_dataset after `unify`")
-            for line in led.read_text(encoding="utf-8").splitlines():
-                r = json.loads(line)
-                if r.get("rft_rank") and (not args.tier_a_only or r.get("rft_tier") == "A"):
-                    rft[r["id"]] = r
+            continue
+        for line in led.read_text(encoding="utf-8").splitlines():
+            r = json.loads(line)
+            rows[r["id"]] = r
+            if r.get("rft_rank") and (not args.tier_a_only or r.get("rft_tier") == "A"):
+                rft[r["id"]] = r
     for run in runs:
         for bf in sorted((run / "tasks").glob("*.json")):
             if args.rft and bf.stem not in rft:
                 continue
             bundle = json.loads(bf.read_text(encoding="utf-8"))
-            recs = swegym.sft_records(bundle)
+            masks = {int(k): v for k, v in (rows.get(bf.stem, {}).get("masked_calls") or {}).items()}
+            recs = swegym.sft_records(bundle, masks=masks)
             if not recs:
                 continue
             n_attempts += 1
@@ -304,12 +313,12 @@ def cmd_export(args: argparse.Namespace) -> int:
             key = swegym.brevity(bundle.get("llm_calls") or [], (bundle.get("summary") or {}).get("tool_calls"))
             if args.rft:  # tier A first, then the dataset's brevity order
                 key = (rft[bf.stem]["rft_rank"], 0)
-            picked.setdefault(r0["instance_id"], []).append((key, run.name, recs))
+            picked.setdefault(r0["instance_id"], []).append((key, run.name, recs, rows.get(bf.stem, {})))
     n = kept = attempts = 0
     with out.open("w", encoding="utf-8") as f:
         for iid, group in sorted(picked.items()):
             group.sort(key=lambda g: g[0])
-            for rank, (key, run_name, recs) in enumerate(group[: args.max_per_task or None], 1):
+            for rank, (key, run_name, recs, _) in enumerate(group[: args.max_per_task or None], 1):
                 attempts += 1
                 for rec in recs:
                     n += 1
@@ -320,6 +329,35 @@ def cmd_export(args: argparse.Namespace) -> int:
                                         "thinking_chars": key[1]}, ensure_ascii=False) + "\n")
     print(f"{attempts} attempts on {len(picked)} tasks (of {n_attempts} attempts read) -> {kept} conversations -> {out}")
     return 0
+
+
+def _export_hf(args: argparse.Namespace) -> int:
+    """The training set as a Hugging Face folder (dataset.build_hf): the build config comes from --config
+    (a config.json saved by an earlier build or the dashboard), then the flags given here override it."""
+    from distill import dataset
+
+    cfg = json.loads(Path(args.config).read_text(encoding="utf-8")) if args.config else {}
+    if args.max_per_task:
+        cfg["max_per_task"] = args.max_per_task
+    if args.summaries_per_task is not None:
+        cfg["summaries_per_task"] = args.summaries_per_task
+    if args.agent_only:
+        cfg["summaries_per_task"] = 0
+    if args.tier_a_only:
+        cfg["tiers"] = ["A"]
+    if args.max_kaggle_minutes:
+        cfg["max_kaggle_minutes"] = args.max_kaggle_minutes
+    out = Path(args.hf)
+    dataset.build_hf(cfg, out)
+    if args.push:  # private by default: the system prompt is our competition prompt
+        from huggingface_hub import HfApi
+
+        api = HfApi()
+        api.create_repo(args.push, repo_type="dataset", private=not args.public, exist_ok=True)
+        api.upload_folder(repo_id=args.push, repo_type="dataset", folder_path=str(out))
+        print(f"pushed -> https://huggingface.co/datasets/{args.push} ({'public' if args.public else 'private'})")
+    return 0
+
 
 
 def cmd_unify(args: argparse.Namespace) -> int:
@@ -432,6 +470,13 @@ def main() -> int:
                    help="skip compaction-summary calls (kind=summary); keep them to also train the summarizer")
     s.add_argument("--max-kaggle-minutes", type=float, default=0,
                    help="drop conversations whose estimated Kaggle time (swegym.kaggle_seconds) exceeds this, e.g. 6")
+    s.add_argument("--hf", default="", help="write a Hugging Face dataset folder here (dataset.build_hf: train/validation by task, "
+                                             "dataset card, config.json); reads data/distilled_dataset")
+    s.add_argument("--summaries-per-task", type=int, default=None,
+                   help="with --hf: compaction-summary conversations kept per task (-1 = all, 0 = none; default 1)")
+    s.add_argument("--config", default="", help="with --hf: a build config.json (from an earlier build or the dashboard)")
+    s.add_argument("--push", default="", help="with --hf: upload the folder to this HF dataset repo (private)")
+    s.add_argument("--public", action="store_true", help="with --push: create the repo public")
     s.set_defaults(func=cmd_export)
 
     args = ap.parse_args()
