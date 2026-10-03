@@ -37,7 +37,8 @@ WORKFLOW. Start each short thought with the phase tag.
 5 [SUBMIT] When verify ends with OK, call submit_patch.
 
 RULES
-- One tool call per response. Think briefly (a few sentences), then act.
+- One tool call per response. Think briefly (a few sentences), then act. In thoughts, point to code by file and
+  line number instead of copying it, and write scripts and edits only in the tool call, not drafted in the thought.
 - Read code with run_command: sed -n 'START,ENDp' path/to/file.py (at most 100 lines). Use read_file only for a
   whole small file. Never print whole large files; pipe long output through head or grep.
 - Never edit tests, conftest.py, pytest.ini, pyproject.toml, setup.cfg, setup.py or CI files.
