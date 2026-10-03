@@ -13,6 +13,7 @@ from urllib.parse import parse_qs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
+from distill import dataset
 from eval import behavior, run_store
 from eval.colab_progress import SESSION, download_progress, scores_dir, snapshot
 from eval.colab_pull import pull_results, sync_run_dir
@@ -92,6 +93,17 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/behavior/steps":
             w = behavior.window(one("run"), one("task"))
             self._json(w if w else {"error": "task not found"}, 200 if w else 404)
+        elif path == "/api/distill":
+            if one("rebuild"):  # Reload button: fold in what `follow` pulled since (only reads data/distilled_data)
+                try:
+                    dataset.unify(log=lambda *_: None)
+                except Exception as exc:
+                    self._json({"error": f"unify failed: {exc}"[:500], "attempts": [], "tasks": []})
+                    return True
+            self._json(dataset.load())
+        elif path == "/api/distill/task":
+            t = dataset.task(one("id"))
+            self._json(t if t else {"error": "attempt not found"}, 200 if t else 404)
         elif path == "/api/compare":
             cmp = run_store.compare(one("a"), one("b"))
             self._json(cmp if cmp else {"error": "run not found"}, 200 if cmp else 404)

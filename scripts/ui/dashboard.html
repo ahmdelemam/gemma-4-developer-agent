@@ -69,6 +69,11 @@
     .empty { color: var(--muted); padding: 14px 0; }
     svg.spark { width: 100%; height: 90px; display: block; }
     .hint { font-size: 12px; color: var(--muted); }
+    .evcard { border-top: 1px solid #e3e7ec; padding: 8px 0; }
+    .evi { margin: 4px 0 6px 12px; }
+    .evi pre { white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 4px 0 0; font-size: 12px; }
+    .evi mark { background: #ffe08a; color: inherit; padding: 0 1px; border-radius: 2px; }
+    details.flash > summary { outline: 2px solid #f0b400; }
     table.counts td { vertical-align: middle; }
     .bar { height: 6px; background: var(--soft); border-radius: 3px; overflow: hidden; min-width: 60px; }
     .bar i { display: block; height: 100%; background: #9aa7b4; }
@@ -189,6 +194,8 @@
     <div class="tab" data-tab="config">Config</div>
     <div class="tab" data-tab="compare">Compare</div>
     <div class="tab" data-tab="behavior">Behaviour issues</div>
+    <div class="tab" data-tab="dsdata" data-tip="SWE-Gym distillation attempts from data/distilled_dataset/ (python scripts/modal.py unify): filter, inspect and audit them for rejection-sampling fine-tuning.">Distilled data</div>
+    <div class="tab" data-tab="dsbeh" data-tip="Behaviour detectors and per-task pass rates across the distilled attempts.">Distilled behaviour</div>
   </div>
 
   <section id="tab-live" hidden>
@@ -318,6 +325,8 @@ msgs (+new, kept): messages in the context; kept = reused from the previous call
   <section id="tab-config" hidden></section>
   <section id="tab-compare" hidden></section>
   <section id="tab-behavior" hidden></section>
+  <section id="tab-dsdata" hidden><div id="ds-main"></div><div id="ds-audit"></div></section>
+  <section id="tab-dsbeh" hidden></section>
 </main>
 <script>
 "use strict";
@@ -699,7 +708,7 @@ function renderIO() {
   calls.forEach(function (c, i) {
     var resp = c.response || {}, ch = (resp.choices || [{}])[0] || {}, out = ch.message || {};
     var line = "#" + i + " · prompt " + fmt(a.prompt_tokens[i]) + " tok · out " + fmt(a.completion_tokens[i]) + " tok · " + fmt(c.latency_s) + " s · finish " + (ch.finish_reason || "—") + " · " + c.n_messages + " msgs (+" + (c.append || []).length + " new, kept " + c.keep + ")";
-    var d = h("details", { cls: "ev" + (c.error ? " err" : "") }, [h("summary", null, [h("span", { cls: "tag", text: "model call" }), h("span", { cls: "prev", text: line })])]);
+    var d = h("details", { cls: "ev" + (c.error ? " err" : ""), "data-call": i }, [h("summary", null, [h("span", { cls: "tag", text: "model call" }), h("span", { cls: "prev", text: line })])]);
     var body = h("div", { cls: "body" }), filled = false;
     d.addEventListener("toggle", function () {
       if (filled) return; filled = true;
@@ -823,10 +832,10 @@ function showSub(name) {
 
 /* ---------- diagnostics ---------- */
 function kpi(label, value, sub, key) { return h("div", { cls: "kpi" }, [h("b", { text: value }), h("span", { text: label + (sub ? " · " + sub : ""), tip: HINT[key] })]); }
-function countTable(title, obj, total, tips, titleTip) {
+function countTable(title, obj, total, tips, titleTip, onRow, sel) {
   var tb = h("tbody");
   Object.keys(obj).sort(function (a, b) { return obj[b] - obj[a]; }).forEach(function (k) {
-    tb.appendChild(h("tr", null, [h("td", { text: k, tip: (tips || {})[k] }), h("td", { cls: "num", text: obj[k] }), h("td", { style: "width:40%" }, [h("div", { cls: "bar" }, [h("i", { style: "width:" + (100 * obj[k] / Math.max(total, 1)) + "%" })])])]));
+    tb.appendChild(h("tr", onRow ? { cls: "click" + (sel === k ? " sel" : ""), onclick: function () { onRow(k); } } : null, [h("td", { text: k, tip: (tips || {})[k] }), h("td", { cls: "num", text: obj[k] }), h("td", { style: "width:40%" }, [h("div", { cls: "bar" }, [h("i", { style: "width:" + (100 * obj[k] / Math.max(total, 1)) + "%" })])])]));
   });
   return h("div", { cls: "panel" }, [h("h3", { text: title, style: "margin-top:0", tip: titleTip }), h("table", { cls: "counts" }, [tb])]);
 }
@@ -1505,6 +1514,388 @@ function openInTasks(run, task) {
   loadRun(run);
 }
 
+/* ---------- distilled dataset (SWE-Gym RFT data) ---------- */
+var DETAIL = $("detail");  // the task detail panel, shared by the Tasks tab and the distilled audit
+S.ds = { data: null, loading: false, audit: "", why: "", whyLimit: 40, limit: 200, sort: { key: "", dir: 1 }, metric: "all",
+         f: { q: "", run: "", repo: "", outcome: "", end: "", attempt: "", issue: "", flag: "", kmax: "", preset: "", reject: "", tier: "" } };
+var DS_PRESETS = [
+  ["", "All attempts", "Every kept attempt."],
+  ["rft", "RFT candidates", "Solved and clean: no use of the hints, within 6 Kaggle minutes, no broken tool-call format or template tokens, no thought loops, thinking under its budget, no test edits, sane patch size. Tier A submitted; tier B was cut off by our wall clock after solving."],
+  ["solved", "Resolved", "Attempts whose patch passed every FAIL_TO_PASS and PASS_TO_PASS test."],
+  ["failed", "Failed", "Unresolved attempts: useful to study failure modes, not to train on."]
+];
+var RFT_WHY = {
+  "unsolved": "unsolved attempts are not RFT data (still useful for failure analysis)",
+  "mentions the hints": "the model talks about the hints (\"the hint suggests ...\"), which will not be in the training prompt",
+  "hint text leaked": "hint text survives in a training conversation (quoted, or carried by a compaction summary)",
+  "edits tests or test config": "the patch touches test files or pytest/tox/setup config",
+  "output cut at the length limit": "a reply was cut at the output limit",
+  "thinking hit the budget": "a thought reached the 2,048-token thinking budget and was cut",
+  "oversized patch": "the patch is far larger than the reference fix",
+  "malformed tool call": "a tool call with broken or missing arguments",
+  "tool call written as text": "a tool call written into the reply text instead of called",
+  "chat-template tokens in text": "chat-template control tokens leaked into the reply",
+  "thought loop": "a thought nearly repeats the previous one",
+  "repeated line in thought": "one line repeated 8+ times inside a thought",
+  "leaves the task": "pip install, curl, git clone or site-packages edits"
+};
+var DS_FLAGS = [["", "Any hints"], ["nohints", "No hints shown"], ["hints", "Hints shown"], ["clean", "Hint-clean"], ["mention", "Mentions hints"], ["leak", "Hint text leaked"]];
+var DS_COLS = [
+  ["id", "Attempt"], ["repo", "Repo"], ["outcome", "Outcome"], ["end_reason", "Ended by"], ["tool_calls", "Tools", "num"],
+  ["kaggle_minutes", "Kaggle min", "num"], ["think_tokens", "Think tok", "num"], ["think_max", "Max/call", "num"], ["think_mean", "Mean/call", "num"], ["think_min", "Min/call", "num"], ["rft_tier", "Tier"], ["rft_rank", "RFT rank", "num"], ["compactions", "Compact.", "num"],
+  ["agent_segments", "Train segs", "num"], ["flags", "Hints"], ["issues", "Behaviours"]
+];
+var DS_TIPS = {
+  kaggle_minutes: "Estimated time on Kaggle's 4xL4 (single agent): every model call replayed at the measured A100 speed x1.5, plus the measured tool time. The budget there is 6 minutes.",
+  agent_segments: "Training conversations this attempt yields (one per context; a compaction starts a new one). Compaction-summary calls are not counted here.",
+  think_tokens: "Thinking tokens over the whole attempt (reasoning text through Gemma's tokenizer; vLLM reports no separate count).",
+  think_max: "Largest thinking of a single model call, in tokens. The agent's thinking budget is 2,048.",
+  think_mean: "Mean thinking tokens per model call, over the calls that thought.",
+  think_min: "Smallest thinking of a model call that thought, in tokens.",
+  rft_tier: "A = solved and called submit_patch. B = solved, but our wall clock (slow on a shared GPU) ended the run before it submitted; it fits Kaggle time but the conversation has no ending.",
+  rft_rank: "Among this task's RFT candidates (tier A first): 1 = fewest tool calls, then least thinking. export --max-per-task N keeps ranks 1..N; several successful attempts of one task are separate training examples.",
+  flags: "H = hints shown to the agent; M = the model mentions the hints; L = hint text leaked into a training conversation."
+};
+function dsFlag(r) { return (r.hints_used ? "H" : "") + (r.mentions_hint ? " M" : "") + (r.hint_leak ? " L" : ""); }
+function dsRepo(r) { return (r.repo || "").split("/").pop(); }
+function dsRft(r) { return r.rft_rank != null; }  // dataset.is_rft: resolved, no hint mention/leak, <= 6 Kaggle min
+function dsMatch(r, f, skip) {
+  if (skip !== "preset" && f.preset === "rft" && !dsRft(r)) return false;
+  if (skip !== "preset" && f.preset === "solved" && !r.resolved) return false;
+  if (skip !== "preset" && f.preset === "failed" && r.resolved) return false;
+  if (f.q && (r.id + " " + (r.issues || []).join(" ")).toLowerCase().indexOf(f.q.toLowerCase()) < 0) return false;
+  if (f.run && r.run_id !== f.run) return false;
+  if (f.repo && dsRepo(r) !== f.repo) return false;
+  if (f.outcome && r.outcome !== f.outcome) return false;
+  if (f.end && r.end_reason !== f.end) return false;
+  if (f.attempt && String(r.attempt) !== f.attempt) return false;
+  if (f.issue === "none" && (r.issues || []).length) return false;
+  if (f.issue && f.issue !== "none" && (r.issues || []).indexOf(f.issue) < 0) return false;
+  if (f.kmax && !(r.kaggle_minutes <= +f.kmax)) return false;
+  if (f.reject && (r.rft_reject || []).indexOf(f.reject) < 0) return false;
+  if (f.tier && r.rft_tier !== f.tier) return false;
+  if (f.flag === "nohints" && r.hints_used) return false;
+  if (f.flag === "hints" && !r.hints_used) return false;
+  if (f.flag === "clean" && (r.mentions_hint || r.hint_leak)) return false;
+  if (f.flag === "mention" && !r.mentions_hint) return false;
+  if (f.flag === "leak" && !r.hint_leak) return false;
+  return true;
+}
+function dsRows() { var f = S.ds.f; return (S.ds.data.attempts || []).filter(function (r) { return dsMatch(r, f); }); }
+function dsIssueTitle(id) { var x = ((S.ds.data.catalog || {}).issues || []).filter(function (i) { return i.id === id; })[0]; return x ? x.id + " · " + x.title : id; }
+
+function renderDistilled(name) {
+  var box = $(name === "dsdata" ? "ds-main" : "tab-dsbeh");
+  if (!S.ds.data) {
+    box.replaceChildren(h("p", { cls: "empty", text: "Loading data/distilled_dataset/ …" }));
+    if (!S.ds.loading) {
+      S.ds.loading = true;
+      getJSON("/api/distill" + (S.ds.rebuild ? "?rebuild=1" : "")).then(function (d) { S.ds.data = d; S.ds.loading = false; S.ds.rebuild = false; if (S.tab === name) renderDistilled(name); })
+        .catch(function () { S.ds.loading = false; box.replaceChildren(h("p", { cls: "empty", text: "Could not load /api/distill." })); });
+    }
+    return;
+  }
+  if (S.ds.data.error) {
+    box.replaceChildren(h("div", { cls: "panel" }, [h("p", { cls: "empty", text: S.ds.data.error }),
+      h("pre", { text: "python scripts/modal.py pull --profile accN --run-id sg_aN --gold   (or follow)\npython scripts/modal.py unify" })]));
+    return;
+  }
+  if (name === "dsdata") renderDsData(); else renderDsBeh();
+}
+
+function dsSelect(key, label, values, fmtLabel) {
+  var sel = h("select", { onchange: function () { S.ds.f[key] = this.value; S.ds.limit = 200; renderDsData(); } });
+  sel.appendChild(h("option", { value: "", text: label }));
+  values.forEach(function (v) { sel.appendChild(h("option", { value: v, text: fmtLabel ? fmtLabel(v) : v })); });
+  sel.value = S.ds.f[key];
+  return sel;
+}
+function dsUniq(rows, fn) { return Array.from(new Set(rows.map(fn).filter(function (v) { return v !== "" && v != null; }).map(String))).sort(); }
+
+function renderDsData() {
+  var box = $("ds-main"), d = S.ds.data, all = d.attempts || [], f = S.ds.f;
+  var rows = dsRows(), n = rows.length;
+  box.replaceChildren();
+  var rep = d.report || {};
+  box.appendChild(h("p", { cls: "hint", style: "margin:0 0 8px" }, [
+    "Source: " + (d.dir || "") + " · runs " + (rep.runs || []).join(", ") + " · dropped while unifying: " +
+    (Object.keys(rep.dropped || {}).map(function (k) { return k + " " + rep.dropped[k]; }).join(", ") || "none") +
+    ". Rebuild after pulling new results: python scripts/modal.py unify, then Reload."]));
+
+  // presets + filters
+  var chips = h("div", { cls: "chips" });
+  DS_PRESETS.forEach(function (p) {
+    var cnt = all.filter(function (r) { return dsMatch(r, Object.assign({}, f, { preset: p[0] })); }).length;
+    chips.appendChild(h("span", { cls: "chip" + (f.preset === p[0] ? " on" : ""), text: p[1] + " " + cnt, tip: p[2],
+      onclick: function () { f.preset = p[0]; S.ds.limit = 200; renderDsData(); } }));
+  });
+  var q = h("input", { type: "search", placeholder: "Search attempt id or behaviour id", value: f.q, style: "min-width:220px" });
+  q.addEventListener("change", function () { f.q = q.value; S.ds.limit = 200; renderDsData(); });
+  var kmax = h("input", { type: "text", placeholder: "Kaggle min ≤", value: f.kmax, style: "width:110px", tip: DS_TIPS.kaggle_minutes });
+  kmax.addEventListener("change", function () { f.kmax = kmax.value.trim(); renderDsData(); });
+  var issues = ((d.catalog || {}).issues || []).filter(function (x) { return x.detector; }).map(function (x) { return x.id; });
+  var reset = h("button", { cls: "btn", text: "Clear filters", onclick: function () { Object.keys(f).forEach(function (k) { f[k] = ""; }); renderDsData(); } });
+  var reload = h("button", { cls: "btn", text: "Rebuild + reload", tip: "Runs `unify` on what `follow`/`pull` saved in data/distilled_data/ (every sg_a<N> run), then reloads. Safe while sessions run.",
+    onclick: function () { S.ds.data = null; S.ds.rebuild = true; renderDistilled("dsdata"); } });
+  box.appendChild(h("div", { cls: "panel" }, [
+    h("div", { cls: "row" }, [chips, h("span", { cls: "grow" }), reset, reload]),
+    h("div", { cls: "row", style: "margin-top:8px" }, [
+      q, dsSelect("run", "All runs", dsUniq(all, function (r) { return r.run_id; })),
+      dsSelect("repo", "All repos", dsUniq(all, dsRepo)),
+      dsSelect("outcome", "All outcomes", dsUniq(all, function (r) { return r.outcome; })),
+      dsSelect("end", "All end reasons", dsUniq(all, function (r) { return r.end_reason; })),
+      dsSelect("attempt", "All attempts", dsUniq(all, function (r) { return r.attempt; }), function (v) { return "attempt " + v; }),
+      dsSelect("issue", "Any behaviour", ["none"].concat(issues), function (v) { return v === "none" ? "no behaviour detected" : dsIssueTitle(v); }),
+      dsSelect("reject", "Any exclusion reason", dsUniq([].concat.apply([], all.map(function (r) { return r.rft_reject || []; })), function (x) { return x; })),
+      dsSelect("tier", "Any tier", ["A", "B"], function (v) { return "tier " + v; }),
+      dsSelect("flag", "Any hints", DS_FLAGS.slice(1).map(function (x) { return x[0]; }), function (v) { return DS_FLAGS.filter(function (x) { return x[0] === v; })[0][1]; }),
+      kmax
+    ])
+  ]));
+
+  // KPIs over the filtered attempts
+  var tasks = {}, solvedTasks = {};
+  rows.forEach(function (r) { tasks[r.instance_id] = 1; if (r.resolved) solvedTasks[r.instance_id] = 1; });
+  var res = rows.filter(function (r) { return r.resolved; }).length, rft = rows.filter(dsRft).length;
+  function mean(key) { var v = rows.map(function (r) { return r[key]; }).filter(function (x) { return typeof x === "number"; }); return v.length ? Math.round(10 * v.reduce(function (a, b) { return a + b; }, 0) / v.length) / 10 : null; }
+  function pct(x) { return n ? Math.round(100 * x / n) + "%" : "—"; }
+  box.appendChild(h("div", { cls: "kpis", style: "margin-top:12px" }, [
+    kpi("attempts", fmt(n), "of " + fmt(all.length)), kpi("resolved", fmt(res), pct(res)),
+    kpi("tasks", fmt(Object.keys(tasks).length), fmt(Object.keys(solvedTasks).length) + " solved at least once"),
+    kpi("RFT candidates", fmt(rft), pct(rft)), kpi("mean Kaggle min", fmt(mean("kaggle_minutes")), "estimate"),
+    kpi("mean tool calls", fmt(mean("tool_calls"))), kpi("mean output tokens", fmt(mean("output_tokens"))), kpi("mean thinking tokens", fmt(mean("think_tokens")), "per attempt · " + fmt(mean("think_mean")) + " per call"),
+    kpi("hint mentions", fmt(rows.filter(function (r) { return r.mentions_hint; }).length), "leaks " + rows.filter(function (r) { return r.hint_leak; }).length)
+  ]));
+
+  // where they end + per repo
+  var ends = {}, outs = {}, repos = {};
+  rows.forEach(function (r) {
+    ends[r.end_reason] = (ends[r.end_reason] || 0) + 1; outs[r.outcome] = (outs[r.outcome] || 0) + 1;
+    var k = dsRepo(r), x = repos[k] = repos[k] || { n: 0, res: 0, rft: 0 }; x.n++; x.res += r.resolved ? 1 : 0; x.rft += dsRft(r) ? 1 : 0;
+  });
+  var rb = h("tbody");
+  Object.keys(repos).sort(function (a, b) { return repos[b].n - repos[a].n; }).forEach(function (k) {
+    var x = repos[k];
+    rb.appendChild(h("tr", { cls: "click", onclick: function () { f.repo = f.repo === k ? "" : k; renderDsData(); } }, [
+      h("td", { text: k }), h("td", { cls: "num", text: x.n }), h("td", { cls: "num", text: x.res }), h("td", { cls: "num", text: Math.round(100 * x.res / x.n) + "%" }),
+      h("td", { cls: "num", text: x.rft }), h("td", { style: "width:30%" }, [h("div", { cls: "bar" }, [h("i", { style: "width:" + (100 * x.res / x.n) + "%;background:#1baf7a" })])])]));
+  });
+  box.appendChild(h("div", { cls: "cols", style: "margin-top:12px" }, [
+    h("div", { cls: "panel" }, [h("h3", { text: "Per repo (click to filter)", style: "margin-top:0" }),
+      h("table", { cls: "counts" }, [h("thead", null, [h("tr", null, ["Repo", "Attempts", "Resolved", "Rate", "RFT"].map(function (t, i) { return h("th", { cls: i ? "num" : "", text: t }); }).concat([h("th")]))]), rb])]),
+    h("div", null, [(function () {
+      var solved = rows.filter(function (r) { return r.resolved; }), why = {};
+      solved.forEach(function (r) { (r.rft_reject || []).forEach(function (w) { why[w] = (why[w] || 0) + 1; }); });
+      var tips = {}; Object.keys(why).forEach(function (w) { tips[w] = dsWhyText(w); });
+      return countTable("Why solved attempts are not RFT candidates (" + solved.filter(function (r) { return (r.rft_reject || []).length; }).length + " of " + solved.length + ") · click a reason", why, solved.length,
+        tips, "Click a reason to see every attempt it rejects and the exact place in each one.",
+        function (k) { S.ds.why = S.ds.why === k ? "" : k; S.ds.whyLimit = 40; renderDsData(); if (S.ds.why) $("ds-why").scrollIntoView({ behavior: "smooth", block: "start" }); }, S.ds.why);
+    })(), h("div", { style: "height:10px" }), countTable("Ended by", ends, n, END_TIPS), h("div", { style: "height:10px" }), countTable("Outcome", outs, n)])
+  ]));
+  if (S.ds.why) box.appendChild(dsWhyPanel(rows.filter(function (r) { return r.resolved && (r.rft_reject || []).indexOf(S.ds.why) >= 0; })));
+
+  // attempts table
+  var head = h("tr");
+  DS_COLS.forEach(function (c) {
+    head.appendChild(h("th", { cls: c[2] || "", text: c[1] + (S.ds.sort.key === c[0] ? (S.ds.sort.dir > 0 ? " ↑" : " ↓") : ""), tip: DS_TIPS[c[0]],
+      onclick: function () { S.ds.sort = { key: c[0], dir: S.ds.sort.key === c[0] ? -S.ds.sort.dir : 1 }; renderDsData(); } }));
+  });
+  if (S.ds.sort.key) rows = rows.slice().sort(function (a, b) {
+    var k = S.ds.sort.key, x = k === "issues" ? (a.issues || []).length : k === "repo" ? dsRepo(a) : a[k], y = k === "issues" ? (b.issues || []).length : k === "repo" ? dsRepo(b) : b[k];
+    if (x == null) return 1; if (y == null) return -1;
+    return (x > y ? 1 : x < y ? -1 : 0) * S.ds.sort.dir;
+  });
+  var tb = h("tbody");
+  rows.slice(0, S.ds.limit).forEach(function (r) {
+    var tr = h("tr", { cls: "click" + (S.ds.audit === r.id ? " sel" : ""), onclick: function () { dsAudit(r.id); } });
+    DS_COLS.forEach(function (c) {
+      var td = h("td", { cls: c[2] || "" }), v = r[c[0]];
+      if (c[0] === "outcome") { td.textContent = v; td.className = r.resolved ? "yes" : "no"; }
+      else if (c[0] === "repo") td.textContent = dsRepo(r);
+      else if (c[0] === "flags") td.textContent = dsFlag(r) || "—";
+      else if (c[0] === "issues") { td.textContent = (r.issues || []).join(" ") || "—"; td.title = (r.issues || []).map(dsIssueTitle).join("\n"); }
+      else if (c[0] === "kaggle_minutes") { td.textContent = fmt(v); if (v > 6) td.className = "num no"; }
+      else td.textContent = fmt(v);
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+  if (!rows.length) tb.appendChild(h("tr", null, [h("td", { colspan: DS_COLS.length, cls: "empty", text: "No attempt matches the filters." })]));
+  var more = rows.length > S.ds.limit ? h("button", { cls: "btn", style: "margin-top:8px", text: "Show " + Math.min(200, rows.length - S.ds.limit) + " more (" + (rows.length - S.ds.limit) + " hidden)",
+    onclick: function () { S.ds.limit += 200; renderDsData(); } }) : null;
+  box.appendChild(h("h2", { text: "Attempts (" + rows.length + ") — click one to audit it below" }));
+  box.appendChild(h("div", { cls: "panel", style: "padding:6px 10px" }, [h("table", null, [h("thead", null, [head]), tb]), more]));
+}
+
+function dsWhyText(w) {
+  return RFT_WHY[w.replace(/^B\d+ /, "")] || RFT_WHY[w.split(" (")[0]] ||
+    (/^over .* Kaggle minutes$/.test(w) ? "the estimated Kaggle time (model calls replayed at single-agent speed + tool time) is over the 6-minute budget" : "");
+}
+// One place where a rejection rule fired: model call, where in it, and the text with the trigger highlighted.
+function dsEvItem(id, it) {
+  var t = it.text || "", m = it.mark, body = m ? [t.slice(0, m[0]), h("mark", { text: t.slice(m[0], m[1]) }), t.slice(m[1])] : [t];
+  var where = (it.call != null ? "model call #" + it.call : "") + (it.where ? (it.call != null ? " · " : "") + it.where : "");
+  return h("div", { cls: "evi" }, [
+    h("div", { cls: "row" }, [h("b", { text: where || "attempt" }), it.note ? h("span", { cls: "hint", text: it.note }) : null, h("span", { cls: "grow" }),
+      it.call != null ? h("button", { cls: "btn", text: "Open at this call", onclick: function (e) { e.stopPropagation(); dsAudit(id, it.call); } }) : null]),
+    t ? h("pre", null, body) : null]);
+}
+function dsEvBlock(id, ev) {
+  if (!ev) return h("p", { cls: "hint", text: "No location recorded (rebuild the dataset: Rebuild + reload)." });
+  return h("div", null, [ev.note ? h("p", { cls: "hint", style: "margin:2px 0 6px", text: ev.note }) : null]
+    .concat((ev.items || []).map(function (it) { return dsEvItem(id, it); }))
+    .concat(ev.n > (ev.items || []).length ? [h("p", { cls: "hint", text: "+ " + (ev.n - ev.items.length) + " more place(s) in this attempt" })] : []));
+}
+function dsWhyPanel(list) {
+  var w = S.ds.why, box = h("div", { cls: "panel", id: "ds-why", style: "margin-top:12px" });
+  box.appendChild(h("div", { cls: "row" }, [h("b", { text: w + " — " + list.length + " solved attempt(s)" }), h("span", { cls: "hint", text: dsWhyText(w) }), h("span", { cls: "grow" }),
+    h("button", { cls: "btn", text: "Close", onclick: function () { S.ds.why = ""; renderDsData(); } })]));
+  list.slice(0, S.ds.whyLimit).forEach(function (r) {
+    var others = (r.rft_reject || []).filter(function (x) { return x !== w; });
+    box.appendChild(h("div", { cls: "evcard" }, [
+      h("div", { cls: "row" }, [h("a", { href: "#", text: r.id, onclick: function (e) { e.preventDefault(); dsAudit(r.id); } }),
+        h("span", { cls: "hint", text: dsRepo(r) + " · " + r.run_id + " · " + fmt(r.tool_calls) + " tool calls" }),
+        others.length ? h("span", { cls: "hint", text: "also: " + others.join(", ") }) : null]),
+      dsEvBlock(r.id, (r.rft_evidence || {})[w])]));
+  });
+  if (list.length > S.ds.whyLimit) box.appendChild(h("button", { cls: "btn", text: "Show " + Math.min(40, list.length - S.ds.whyLimit) + " more (" + (list.length - S.ds.whyLimit) + " hidden)",
+    onclick: function () { S.ds.whyLimit += 40; renderDsData(); } }));
+  return box;
+}
+function dsJumpCall(i) {
+  showSub("io");
+  var d = document.querySelector('#calls details[data-call="' + i + '"]');
+  if (d) { d.open = true; d.classList.add("flash"); setTimeout(function () { d.scrollIntoView({ behavior: "smooth", block: "start" }); }, 300); }
+}
+
+function dsAudit(id, call) {
+  getJSON("/api/distill/task?id=" + encodeURIComponent(id)).then(function (t) {
+    if (t.error) return;
+    S.ds.audit = id; S.task = t;
+    // Clearing the host detaches the shared #detail panel, after which $("detail") finds nothing: use DETAIL.
+    var host = $("ds-audit"); host.replaceChildren();
+    var sft = t.sft || [], d = t.distill || {}, row = (t.rft || {}).row || {};
+    // 1. Verdict: would the default training export keep this attempt, and why (not)?
+    var reasons = row.rft_reject || [];
+    var checks = reasons.length ? reasons.map(function (w) { return [false, w, dsWhyText(w)]; })
+      : [[true, "Solved, cleanly", "passes every check: no use of the hints, " + fmt(row.kaggle_minutes) + " Kaggle minutes (limit 6), clean tool-call format, no loops, thinking under budget (max " + fmt(row.think_max) + " tokens), no test edits, sane patch"],
+         [true, "Tier " + row.rft_tier, row.rft_tier === "A" ? "the model called submit_patch" : "solved, but our wall clock ended the run before it submitted (no ending in the conversation)"]];
+    var ok = !reasons.length;
+    var rank = row.rft_rank;
+    var verdict = ok ? (rank && rank <= 3 ? "Used for training" : "Candidate, but not among the task's 3 shortest") : "Not used for training";
+    var checkList = h("div", { style: "display:grid;grid-template-columns:auto auto 1fr;gap:4px 10px;margin-top:8px" });
+    checks.forEach(function (c) {
+      checkList.appendChild(h("span", { cls: c[0] ? "yes" : "no", text: c[0] ? "✓" : "✗" }));
+      checkList.appendChild(h("b", { text: c[1] }));
+      checkList.appendChild(h("span", { cls: "hint", text: c[2] }));
+      if (!c[0] && c[1] !== "unsolved") {
+        var ev = (row.rft_evidence || {})[c[1]], wd = h("details", null, [h("summary", { cls: "hint", text: "Where it happens" }), dsEvBlock(id, ev)]);
+        wd.open = !!ev;
+        checkList.appendChild(h("div", { style: "grid-column:2 / 4" }, [wd]));
+      }
+    });
+    if (ok) {
+      checkList.appendChild(h("span", { cls: rank <= 3 ? "yes" : "no", text: rank <= 3 ? "✓" : "✗" }));
+      checkList.appendChild(h("b", { text: "Shortest of its task: rank " + rank }));
+      checkList.appendChild(h("span", { cls: "hint", text: fmt(row.tool_calls) + " tool calls, " + (row.think_tokens != null ? fmt(row.think_tokens) + " thinking tokens" : fmt(row.thinking_chars) + " thinking characters") + ". Ranks 1-3 are kept (export --max-per-task 3)." }));
+    }
+    // 2. The conversations that go into the training file, readable as the model would be trained on them.
+    var convs = h("div", { style: "margin-top:10px" });
+    sft.forEach(function (r, i) {
+      var turns = (r.messages || []).filter(function (m) { return m.role === "assistant"; }).length;
+      var what = r.kind === "summary" ? "compaction summary: the model summarizes the conversation so far"
+        : (i === 0 ? "from the task prompt" : "continues from the summary of the previous part");
+      var det = h("details", { cls: "ev" }, [h("summary", null, [h("span", { cls: "tag", text: "Conversation " + (i + 1) }),
+        h("span", { cls: "prev", text: r.kind + " · " + turns + " model turn(s) · " + what })])]);
+      det.addEventListener("toggle", function () {
+        if (!det.open || det.dataset.loaded) return;
+        det.dataset.loaded = 1;
+        det.appendChild(h("div", { cls: "body" }, renderMessages(r.messages || [], 0)));
+      });
+      convs.appendChild(det);
+    });
+    host.appendChild(h("div", { cls: "panel", style: "margin-top:16px" }, [
+      h("div", { cls: "row" }, [h("b", { text: id }), h("span", { cls: ok && rank <= 3 ? "yes" : "no", text: verdict }), h("span", { cls: "grow" }),
+        h("span", { cls: "hint", text: "run " + (row.run_id || "") + " · prep v" + (d.prep || 1) })]),
+      checkList,
+      h("h3", { text: "What the model is trained on: " + sft.length + " conversation(s)" }),
+      h("p", { cls: "hint", style: "margin:0" }, ["Each time the context gets long, the harness asks the model to summarize and the agent continues from that summary, so one attempt becomes several conversations. ",
+        "Open one to read it exactly as it goes into the training file: hints removed, time allowance 6 minutes. The panels below show the raw attempt (hints included)."]),
+      convs,
+      d.hint_section ? h("details", { style: "margin-top:8px" }, [h("summary", { cls: "hint", text: "Hint text the agent saw (removed from training data)" }), h("pre", { text: d.hint_section })]) : null
+    ]));
+    host.appendChild(DETAIL);
+    renderDsData(); renderDetail();
+    if (call != null) dsJumpCall(call);
+    else host.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
+
+function renderDsBeh() {
+  var box = $("tab-dsbeh"), d = S.ds.data, all = d.attempts || [];
+  box.replaceChildren();
+  var cat = (d.catalog || {}).issues || [], det = cat.filter(function (x) { return x.detector; });
+  var repos = dsUniq(all, dsRepo);
+  var m = S.ds.metric;
+  var pool = all.filter(function (r) { return m === "all" || (m === "resolved" ? r.resolved : !r.resolved); });
+  var metric = h("div", { cls: "chips" }, [["all", "All attempts"], ["resolved", "Resolved only"], ["failed", "Failed only"]].map(function (x) {
+    return h("span", { cls: "chip" + (m === x[0] ? " on" : ""), text: x[1], onclick: function () { S.ds.metric = x[0]; renderDsBeh(); } });
+  }));
+  box.appendChild(h("div", { cls: "panel" }, [
+    h("div", { cls: "row" }, [h("b", { text: "Behaviours in the distilled attempts" }), h("span", { cls: "hint", text: pool.length + " attempts" }), h("span", { cls: "grow" }), metric]),
+    h("p", { cls: "hint", style: "margin:6px 0 10px" }, ["Cell = share of attempts in that repo where the detector fired (src/eval/behavior.py, the same detectors as the Behaviour issues tab). ",
+      "\"Resolved only\" shows what a resolved-only training set would still teach; the lift column compares failed vs resolved attempts (above 1 = the behaviour goes with failure). Click a cell to list those attempts."]),
+    h("div", { id: "dsb-map", style: "overflow:auto; max-height:600px" })
+  ]));
+  var tbl = h("table", { cls: "bh-map" });
+  tbl.appendChild(h("thead", null, [h("tr", null, [h("th", { text: "Behaviour" }), h("th", { text: "all", title: "every repo" }), h("th", { text: "lift", title: "share among failed / share among resolved" })]
+    .concat(repos.map(function (r) { return h("th", { text: r }); })))]));
+  var tb = h("tbody");
+  function share(rows, id) { return rows.length ? rows.filter(function (r) { return (r.issues || []).indexOf(id) >= 0; }).length / rows.length : 0; }
+  var solved = all.filter(function (r) { return r.resolved; }), failed = all.filter(function (r) { return !r.resolved; });
+  det.forEach(function (x) {
+    var tr = h("tr");
+    tr.appendChild(h("td", { cls: "lbl", title: x.title + (x.ft_target ? "\nFine-tuning target: " + x.ft_target : ""), onclick: function () { dsGo({ issue: x.id }); } },
+      [h("span", { cls: "sev", style: "background:" + (SEV[x.severity] || "#9aa7b4") }), h("span", { cls: "bh-id", text: x.id }), " " + x.title]));
+    var cells = [["", pool]].concat(repos.map(function (r) { return [r, pool.filter(function (a) { return dsRepo(a) === r; })]; }));
+    var lift = share(solved, x.id) ? (share(failed, x.id) / share(solved, x.id)) : null;
+    cells.forEach(function (c, i) {
+      var s = share(c[1], x.id), cnt = Math.round(s * c[1].length);
+      var td = h("td", { cls: "cell", text: cnt ? Math.round(100 * s) + "%" : "", title: (c[0] || "all repos") + ": " + cnt + "/" + c[1].length + " attempts",
+        style: cnt ? "background:rgba(196,60,60," + (0.08 + 0.72 * s).toFixed(2) + ");color:" + (s > 0.55 ? "#fff" : "var(--ink)") : "",
+        onclick: function () { dsGo({ issue: x.id, repo: c[0], preset: m === "resolved" ? "solved" : m === "failed" ? "failed" : "" }); } });
+      tr.appendChild(td);
+      if (i === 0) tr.appendChild(h("td", { cls: "cell", text: lift == null ? (share(failed, x.id) ? "∞" : "") : lift.toFixed(1), title: "failed " + Math.round(100 * share(failed, x.id)) + "% vs resolved " + Math.round(100 * share(solved, x.id)) + "%" }));
+    });
+    tb.appendChild(tr);
+  });
+  tbl.appendChild(tb);
+  $("dsb-map").appendChild(tbl);
+
+  // per task pass rates
+  var tasks = (d.tasks || []).slice();
+  var bucket = {};
+  tasks.forEach(function (t) { var k = t.resolved + "/" + t.attempts; bucket[k] = (bucket[k] || 0) + 1; });
+  box.appendChild(h("h2", { text: "Per task: solved / attempts" }));
+  box.appendChild(h("p", { cls: "hint", text: "Tasks never solved give no RFT data; tasks solved every time add little new signal. Click a task to see its attempts." }));
+  box.appendChild(h("div", { cls: "cols" }, [countTable("Tasks by solved/attempts", bucket, tasks.length),
+    (function () {
+      var tbody = h("tbody");
+      tasks.sort(function (a, b) { return (b.resolved / b.attempts) - (a.resolved / a.attempts) || a.instance_id.localeCompare(b.instance_id); });
+      tasks.forEach(function (t) {
+        tbody.appendChild(h("tr", { cls: "click", onclick: function () { dsGo({ q: t.instance_id }); } }, [h("td", { text: t.instance_id }),
+          h("td", { cls: "num", text: t.resolved + "/" + t.attempts }), h("td", { cls: "num", text: t.gold_lines }), h("td", { cls: "num", text: t.p2p_broken || "" })]));
+      });
+      return h("div", { cls: "panel", style: "max-height:420px;overflow:auto" }, [h("table", null, [h("thead", null, [h("tr", null, [h("th", { text: "Task" }), h("th", { cls: "num", text: "Solved" }),
+        h("th", { cls: "num", text: "Gold lines", tip: "Changed lines in the reference fix." }), h("th", { cls: "num", text: "Broken P2P", tip: "PASS_TO_PASS tests the reference fix itself fails here; left out of grading." })])]), tbody])]);
+    })()]));
+}
+function dsGo(filters) {
+  Object.keys(S.ds.f).forEach(function (k) { S.ds.f[k] = ""; });
+  Object.assign(S.ds.f, filters); S.ds.limit = 200;
+  showTab("dsdata");
+}
+
 /* ---------- plumbing ---------- */
 function render() {
   var r = S.run;
@@ -1518,9 +1909,12 @@ function render() {
 function showTab(name) {
   S.tab = name; hashSet("tab", name);
   Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"), function (t) { t.classList.toggle("on", t.dataset.tab === name); });
-  ["live", "tasks", "diag", "config", "compare", "behavior"].forEach(function (n) { $("tab-" + n).hidden = n !== name; });
+  ["live", "tasks", "diag", "config", "compare", "behavior", "dsdata", "dsbeh"].forEach(function (n) { $("tab-" + n).hidden = n !== name; });
   if (name !== "behavior") hashSet("issue", "");
   else if (!S.bh.drawn) renderBehavior();
+  // The task detail panel is shared: it moves to the distilled tab when an attempt is audited there.
+  if (name === "tasks" && S.ds.audit) { S.ds.audit = ""; S.task = null; DETAIL.hidden = true; $("tab-tasks").appendChild(DETAIL); }
+  if (name === "dsdata" || name === "dsbeh") renderDistilled(name);
   render();
 }
 function hashGet(k) { var m = new URLSearchParams(location.hash.slice(1)); return m.get(k) || ""; }
