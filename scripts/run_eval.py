@@ -836,6 +836,8 @@ def _eval(data: Path, sub: Path, results: Path, ids: list[str], progress: dict, 
             "summary": summary,
             "task": {
                 "problem_statement": row.get("problem_statement", task.problem_statement),
+                # swegemma shows non-empty hints_text to the agent as a "## Hints:" prompt section.
+                "hints_text": row.get("hints_text", "") or "",
                 "gold_patch": row.get("patch", ""),
                 "test_patch": row.get("test_patch", ""),
                 "created_at": row.get("created_at", ""),
