@@ -57,6 +57,8 @@ python scripts/ui/server.py
 
 Open http://127.0.0.1:8765. The page shows the score, a chart of past runs, the current phase, the task table, and the live log. Copies are kept in `experiments/scores/latest/progress.json` and `experiments/scores/latest/bootstrap.log`. If the Colab disk disappears, the page keeps those files instead of replacing the view with a download error.
 
+The **Behaviour issues** tab is the fine-tuning audit view: an issue × run heatmap of model behaviours (B1, B2, ...), and for each one what happens, the fine-tuning target, curated examples and every detected occurrence, replayed call by call. The catalog is `experiments/behavior_issues.json` (add an issue or an example there; `calls` are model-call indexes as the analyze-run digest prints them); the detectors are in `src/eval/behavior.py`.
+
 <img width="896" height="1085" alt="Screenshot 2026-09-26 at 20 38 12" src="https://github.com/user-attachments/assets/843575a0-4812-4b60-a53b-addf15050739" />
 
 The same progress line in a terminal (it also saves `/content/results` to `experiments/runs/<run_id>/` when the run ends; `python scripts/colab.py pull` does that by hand before `colab stop`):

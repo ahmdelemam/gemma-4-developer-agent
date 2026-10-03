@@ -13,7 +13,7 @@ from urllib.parse import parse_qs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from eval import run_store
+from eval import behavior, run_store
 from eval.colab_progress import SESSION, download_progress, scores_dir, snapshot
 from eval.colab_pull import pull_results, sync_run_dir
 
@@ -85,6 +85,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json(task if task else {"error": "task not found"}, 200 if task else 404)
         elif path == "/api/sync":
             self._json(_sync_now())
+        elif path == "/api/behavior":
+            self._json(behavior.overview())
+        elif path == "/api/behavior/hits":
+            self._json({"hits": behavior.occurrences(one("issue"), one("run"))})
+        elif path == "/api/behavior/steps":
+            w = behavior.window(one("run"), one("task"))
+            self._json(w if w else {"error": "task not found"}, 200 if w else 404)
         elif path == "/api/compare":
             cmp = run_store.compare(one("a"), one("b"))
             self._json(cmp if cmp else {"error": "run not found"}, 200 if cmp else 404)
