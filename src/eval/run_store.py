@@ -157,6 +157,15 @@ def outcome(bundle: dict) -> str:
     return "tests failed"
 
 
+SHELL_EDIT_RE = re.compile(r"OLD_EOF|\.write_text\(|\bsed\s+-i\b|cat\s+>\s*(?!/tmp/)[\w./-]+\.py\b")
+
+
+def _is_shell_edit(args) -> bool:
+    """A run_command that changes source: the prompt's heredoc EDIT template, sed -i, or a new file in the repo."""
+    cmd = (args or {}).get("command") if isinstance(args, dict) else args
+    return isinstance(cmd, str) and bool(SHELL_EDIT_RE.search(cmd))
+
+
 def analyze_task(bundle: dict) -> dict:
     trace = bundle.get("trace") or {}
     entries = trace.get("entries") if isinstance(trace, dict) else trace
@@ -178,7 +187,7 @@ def analyze_task(bundle: dict) -> dict:
             seen[key] = seen.get(key, 0) + 1
             if seen[key] > 1:
                 repeats += 1
-            if name == "edit_file" and first_edit is None:
+            if first_edit is None and (name == "edit_file" or (name == "run_command" and _is_shell_edit(e.get("args")))):
                 first_edit = n_tool
             st = tools.setdefault(name, {"calls": 0, "errors": 0, "truncated": 0, "chars": 0, "error_types": {}})
             st["calls"] += 1
