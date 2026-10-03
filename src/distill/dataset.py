@@ -644,7 +644,7 @@ def unify(runs: list[str] | None = None, *, raw: Path = RAW_DIR, out: Path = DAT
 
 # ------------------------------------------------------------------------------- Hugging Face dataset
 DATA_DIR = ROOT / "data"
-HF_DIR = DATA_DIR / "hf_rft"  # `export --hf` default folder
+HF_DIR = DATA_DIR / "gemma-4-swe-gym-rft-trajectories"  # `export --hf` default folder (and the Hugging Face dataset name)
 _HF_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 _HF_SUMMARY_DROP = ("messages", "tools")
 
@@ -831,7 +831,7 @@ def hf_card(stats: dict, cfg: dict | None = None) -> str:
     filters = "\n".join(f"| {k} | {v} |" for k, v in describe_config(c))
     masks = "\n".join(f"| {k} | {MASK_REASONS[k]} | {stats['mask_reasons'].get(k, 0)} |" for k in c["mask"] if k in MASK_REASONS)
     return f"""---
-pretty_name: Gemma 4 31B SWE-Gym self-distillation (RFT)
+pretty_name: gemma-4-swe-gym-rft-trajectories
 license: other
 task_categories: [text-generation]
 tags: [agent, software-engineering, tool-use, swe-gym, rejection-sampling, gemma]
@@ -844,7 +844,9 @@ configs:
     path: data/validation.jsonl
 ---
 
-# Gemma 4 31B SWE-Gym self-distillation (RFT data)
+# gemma-4-swe-gym-rft-trajectories
+
+Gemma 4 31B SWE-Gym self-distillation trajectories for rejection-sampling fine-tuning (RFT).
 
 Successful, filtered runs of our competition SWE agent (Gemma 4 31B QAT w4a16, served by vLLM, ADK loop with
 compaction, 35 tool calls, 32k context) on SWE-Gym tasks. Each row is one **conversation**: everything the

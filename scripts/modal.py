@@ -12,7 +12,7 @@ keep every trajectory for SFT (the Modal counterpart of colab.py).
     python scripts/modal.py follow --profile acc1 --run-id sg_s1   # status + sync results until the session ends
     python scripts/modal.py tasks --max-files 2 --count 1650       # SWE-Gym subset file for launch --tasks
     python scripts/modal.py export [--resolved-only] [--max-kaggle-minutes 6]  # bundles -> SFT jsonl
-    python scripts/modal.py export --hf data/hf_rft [--push user/repo]   # RFT set as a Hugging Face dataset
+    python scripts/modal.py export --hf data/gemma-4-swe-gym-rft-trajectories [--push <user>/gemma-4-swe-gym-rft-trajectories]   # RFT set as a Hugging Face dataset
 
 One account = one Modal profile (`modal token set --token-id ... --token-secret ... --profile acc1`).
 Each account has its own volumes, so give each session its own --run-id and --shard.
