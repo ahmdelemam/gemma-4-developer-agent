@@ -34,6 +34,53 @@
     td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     .yes { color: var(--green); font-weight: 650; }
     .no { color: var(--red); font-weight: 650; }
+    .msg.masked { opacity: .55; border-left: 3px dashed var(--red); padding-left: 6px; }
+    /* Dataset tab: row list on the left, analysis + row viewer on the right */
+    .hf { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 14px; align-items: start; }
+    .hf-side { position: sticky; top: 8px; display: grid; gap: 8px; }
+    .hf-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .hf-filters input { grid-column: 1 / 3; }
+    .hf-list { max-height: max(240px, calc(100vh - 560px)); overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+    .hf-item { padding: 7px 10px; border-bottom: 1px solid var(--soft); cursor: pointer; display: grid; gap: 2px; }
+    .hf-item:hover { background: #f8fafc; }
+    .hf-item.sel { background: #eef2f7; box-shadow: inset 3px 0 0 var(--ink); }
+    .hf-item b { font-size: 12.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hf-item span { font-size: 11.5px; color: var(--muted); }
+    .pill { display: inline-block; font-size: 11px; font-weight: 650; border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; color: var(--muted); background: #fff; margin-right: 4px; }
+    .pill.a { color: var(--green); border-color: currentColor; }
+    .pill.m { color: var(--red); border-color: currentColor; }
+    .hf-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; margin: 10px 0; }
+    .hf-facts div > span { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .hf-checks { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 13px; }
+    .hf-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+    .hf-bar label { display: flex; gap: 5px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; user-select: none; }
+    pre.hf-pre { max-height: 74vh; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; line-height: 1.5; background: #fbfcfd; }
+    pre.hf-pre.nowrap { white-space: pre; word-break: normal; }
+    .hf-chat { max-height: 74vh; overflow: auto; }
+    .hf-pre .jk { color: #1f4e79; font-weight: 600; }
+    .hf-pre .js { color: #2f5f3a; }
+    .hf-pre .jn { color: #7a3e9d; }
+    .hf-pre .jb { color: #a35200; }
+    .hf-pre .jw0 { background: #fde2e2; color: var(--red); font-weight: 700; padding: 0 2px; border-radius: 3px; }
+    .hf-top { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 12px; margin-bottom: 12px; align-items: start; }
+    .hf-cfg { font-size: 12px; padding: 10px 12px; }
+    .hf-cfg dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0 0; }
+    .hf-cfg dt { color: var(--muted); }
+    .hf-cfg dd { margin: 0; }
+    .mcard { border: 1px solid var(--soft); border-left: 3px solid var(--red); border-radius: 8px; padding: 8px 10px; margin: 8px 0; background: #fff; }
+    .b-grid { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 14px; align-items: start; }
+    .b-form { display: grid; gap: 12px; }
+    .b-form h3 { margin-top: 0; color: var(--ink); }
+    .b-side { position: sticky; top: 8px; }
+    .b-field { display: grid; grid-template-columns: 210px 1fr; gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--soft); }
+    .b-check { display: flex; gap: 7px; align-items: baseline; padding: 3px 0; cursor: pointer; }
+    .b-list { display: flex; flex-direction: column; }
+    .b-more summary { cursor: pointer; padding: 6px 0; font-weight: 600; color: var(--muted); }
+    .b-go { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .b-go:hover { color: #fff; }
+    .b-go:disabled { opacity: .6; cursor: default; }
+    @media (max-width: 1100px) { .b-grid, .hf-top { grid-template-columns: 1fr; } .b-side { position: static; } }
+    @media (max-width: 900px) { .hf { grid-template-columns: 1fr; } .hf-side { position: static; } .hf-list { max-height: 320px; } }
     .dim { color: var(--faint); }
     .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
     .kpi { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
@@ -196,6 +243,8 @@
     <div class="tab" data-tab="behavior">Behaviour issues</div>
     <div class="tab" data-tab="dsdata" data-tip="SWE-Gym distillation attempts from data/distilled_dataset/ (python scripts/modal.py unify): filter, inspect and audit them for rejection-sampling fine-tuning.">Distilled data</div>
     <div class="tab" data-tab="dsbeh" data-tip="Behaviour detectors and per-task pass rates across the distilled attempts.">Distilled behaviour</div>
+    <div class="tab" data-tab="build" data-tip="Choose the filters for the training set, see what passes and why runs are dropped, then build it into data/&lt;name&gt;/.">Build dataset</div>
+    <div class="tab" data-tab="hfds" data-tip="A built training set (data/&lt;name&gt;/): read every row exactly as it goes into training, with the filters it was built with.">Dataset</div>
   </div>
 
   <section id="tab-live" hidden>
@@ -327,6 +376,8 @@ msgs (+new, kept): messages in the context; kept = reused from the previous call
   <section id="tab-behavior" hidden></section>
   <section id="tab-dsdata" hidden><div id="ds-main"></div><div id="ds-audit"></div></section>
   <section id="tab-dsbeh" hidden></section>
+  <section id="tab-build" hidden></section>
+  <section id="tab-hfds" hidden></section>
 </main>
 <script>
 "use strict";
@@ -1522,7 +1573,8 @@ var DS_PRESETS = [
   ["", "All attempts", "Every kept attempt."],
   ["rft", "RFT candidates", "Solved and clean: no use of the hints, within 6 Kaggle minutes, no broken tool-call format or template tokens, no thought loops, thinking under its budget, no test edits, sane patch size. Tier A submitted; tier B was cut off by our wall clock after solving."],
   ["solved", "Resolved", "Attempts whose patch passed every FAIL_TO_PASS and PASS_TO_PASS test."],
-  ["failed", "Failed", "Unresolved attempts: useful to study failure modes, not to train on."]
+  ["failed", "Failed", "Unresolved attempts: useful to study failure modes, not to train on."],
+  ["finished", "Failed, finished", "Unresolved attempts that ended on their own (submitted a wrong fix, used the 35 tool calls, or ran past 6 Kaggle minutes). The other failures were cut off by our 12-minute wall clock while they still had time and calls left on Kaggle: unfinished, not failed."]
 ];
 var RFT_WHY = {
   "unsolved": "unsolved attempts are not RFT data (still useful for failure analysis)",
@@ -1537,13 +1589,22 @@ var RFT_WHY = {
   "chat-template tokens in text": "chat-template control tokens leaked into the reply",
   "thought loop": "a thought nearly repeats the previous one",
   "repeated line in thought": "one line repeated 8+ times inside a thought",
-  "leaves the task": "pip install, curl, git clone or site-packages edits"
+  "leaves the task": "pip install, curl, git clone or site-packages edits",
+  "too many masked turns": "more than 20% of the model calls are defective turns (masked below): too broken to learn from",
+  "relative path failed (sandbox ran from /)": "environment bug of the collection sandbox (commands ran in /, Kaggle runs them in /workspace): the failed command and the pwd that followed",
+  "call after submit_patch": "a tool call after the patch was already submitted (wasted Kaggle time)",
+  "replayed after compaction": "a turn ADK kept from before the compaction: it is trained in the previous conversation",
+  "repo not selected": "the run's repo is unchecked in the build filters",
+  "tier A not selected": "tier A runs (submitted) are unchecked in the build filters",
+  "tier B not selected": "tier B runs (solved, cut before submitting) are unchecked in the build filters",
+  "saw the hints": "the build keeps only runs that never saw SWE-Gym hints",
+  "behaviour": "the run shows a behaviour the build filters drop"
 };
 var DS_FLAGS = [["", "Any hints"], ["nohints", "No hints shown"], ["hints", "Hints shown"], ["clean", "Hint-clean"], ["mention", "Mentions hints"], ["leak", "Hint text leaked"]];
 var DS_COLS = [
   ["id", "Attempt"], ["repo", "Repo"], ["outcome", "Outcome"], ["end_reason", "Ended by"], ["tool_calls", "Tools", "num"],
   ["kaggle_minutes", "Kaggle min", "num"], ["think_tokens", "Think tok", "num"], ["think_max", "Max/call", "num"], ["think_mean", "Mean/call", "num"], ["think_min", "Min/call", "num"], ["rft_tier", "Tier"], ["rft_rank", "RFT rank", "num"], ["compactions", "Compact.", "num"],
-  ["agent_segments", "Train segs", "num"], ["flags", "Hints"], ["issues", "Behaviours"]
+  ["agent_segments", "Train segs", "num"], ["masked_turns", "Masked", "num"], ["flags", "Hints"], ["issues", "Behaviours"]
 ];
 var DS_TIPS = {
   kaggle_minutes: "Estimated time on Kaggle's 4xL4 (single agent): every model call replayed at the measured A100 speed x1.5, plus the measured tool time. The budget there is 6 minutes.",
@@ -1552,8 +1613,9 @@ var DS_TIPS = {
   think_max: "Largest thinking of a single model call, in tokens. The agent's thinking budget is 2,048.",
   think_mean: "Mean thinking tokens per model call, over the calls that thought.",
   think_min: "Smallest thinking of a model call that thought, in tokens.",
-  rft_tier: "A = solved and called submit_patch. B = solved, but our wall clock (slow on a shared GPU) ended the run before it submitted; it fits Kaggle time but the conversation has no ending.",
-  rft_rank: "Among this task's RFT candidates (tier A first): 1 = fewest tool calls, then least thinking. export --max-per-task N keeps ranks 1..N; several successful attempts of one task are separate training examples.",
+  rft_tier: "How the solved run ended. A = it called submit_patch (a complete run, start to finish). B = its patch already passes the tests, but our 12-minute wall clock (slow on a shared GPU) stopped it before it submitted: good steps, no ending.",
+  rft_rank: "Order among the clean solved runs of the same task: 1 = the best one (tier A before B, then fewest tool calls, then least thinking). The export keeps ranks 1-3, so a task gives at most 3 training runs and the shortest come first.",
+  masked_turns: "Defective turns the model will not be trained on (weight 0): kept in the conversation as context only. Environment masks (the / working-directory bug) are not counted here.",
   flags: "H = hints shown to the agent; M = the model mentions the hints; L = hint text leaked into a training conversation."
 };
 function dsFlag(r) { return (r.hints_used ? "H" : "") + (r.mentions_hint ? " M" : "") + (r.hint_leak ? " L" : ""); }
@@ -1563,6 +1625,7 @@ function dsMatch(r, f, skip) {
   if (skip !== "preset" && f.preset === "rft" && !dsRft(r)) return false;
   if (skip !== "preset" && f.preset === "solved" && !r.resolved) return false;
   if (skip !== "preset" && f.preset === "failed" && r.resolved) return false;
+  if (skip !== "preset" && f.preset === "finished" && (r.resolved || r.cut_off)) return false;
   if (f.q && (r.id + " " + (r.issues || []).join(" ")).toLowerCase().indexOf(f.q.toLowerCase()) < 0) return false;
   if (f.run && r.run_id !== f.run) return false;
   if (f.repo && dsRepo(r) !== f.repo) return false;
@@ -1778,8 +1841,8 @@ function dsAudit(id, call) {
     // 1. Verdict: would the default training export keep this attempt, and why (not)?
     var reasons = row.rft_reject || [];
     var checks = reasons.length ? reasons.map(function (w) { return [false, w, dsWhyText(w)]; })
-      : [[true, "Solved, cleanly", "passes every check: no use of the hints, " + fmt(row.kaggle_minutes) + " Kaggle minutes (limit 6), clean tool-call format, no loops, thinking under budget (max " + fmt(row.think_max) + " tokens), no test edits, sane patch"],
-         [true, "Tier " + row.rft_tier, row.rft_tier === "A" ? "the model called submit_patch" : "solved, but our wall clock ended the run before it submitted (no ending in the conversation)"]];
+      : [[true, "Solved, cleanly", "passes every check: no use of the hints, " + fmt(row.kaggle_minutes) + " Kaggle minutes (limit 6), no thought loops, no test edits, sane patch, at most 20% defective turns"],
+         [true, "Tier " + row.rft_tier, row.rft_tier === "A" ? "a complete run: the model called submit_patch" : "the patch already passed, but our wall clock stopped the run before it submitted (good steps, no ending)"]];
     var ok = !reasons.length;
     var rank = row.rft_rank;
     var verdict = ok ? (rank && rank <= 3 ? "Used for training" : "Candidate, but not among the task's 3 shortest") : "Not used for training";
@@ -1794,6 +1857,19 @@ function dsAudit(id, call) {
         checkList.appendChild(h("div", { style: "grid-column:2 / 4" }, [wd]));
       }
     });
+    // Turn-level masks: the turn stays in the conversation as context, with weight 0 (not trained on).
+    var masked = row.masked_calls || {}, mk = Object.keys(masked).map(Number).sort(function (a, b) { return a - b; });
+    if (mk.length) {
+      var byWhy = {};
+      mk.forEach(function (c) { (byWhy[masked[c]] = byWhy[masked[c]] || []).push(c); });
+      checkList.appendChild(h("span", { cls: "hint", text: "◐" }));
+      checkList.appendChild(h("b", { text: mk.length + " masked turn(s)" }));
+      checkList.appendChild(h("span", { cls: "hint", text: "kept as context, not trained on (weight 0)" }));
+      checkList.appendChild(h("div", { style: "grid-column:2 / 4" }, Object.keys(byWhy).map(function (w) {
+        return h("div", { cls: "row" }, [h("span", { text: w + ": " }), h("span", { cls: "hint", text: dsWhyText(w) })]
+          .concat(byWhy[w].map(function (c) { return h("button", { cls: "btn", text: "call " + c, onclick: function () { dsJumpCall(c); } }); })));
+      })));
+    }
     if (ok) {
       checkList.appendChild(h("span", { cls: rank <= 3 ? "yes" : "no", text: rank <= 3 ? "✓" : "✗" }));
       checkList.appendChild(h("b", { text: "Shortest of its task: rank " + rank }));
@@ -1802,15 +1878,23 @@ function dsAudit(id, call) {
     // 2. The conversations that go into the training file, readable as the model would be trained on them.
     var convs = h("div", { style: "margin-top:10px" });
     sft.forEach(function (r, i) {
-      var turns = (r.messages || []).filter(function (m) { return m.role === "assistant"; }).length;
+      var turns = (r.messages || []).filter(function (m) { return m.role === "assistant" && m.weight !== 0; }).length;
       var what = r.kind === "summary" ? "compaction summary: the model summarizes the conversation so far"
         : (i === 0 ? "from the task prompt" : "continues from the summary of the previous part");
       var det = h("details", { cls: "ev" }, [h("summary", null, [h("span", { cls: "tag", text: "Conversation " + (i + 1) }),
-        h("span", { cls: "prev", text: r.kind + " · " + turns + " model turn(s) · " + what })])]);
+        h("span", { cls: "prev", text: r.kind + " · " + turns + " trained turn(s)" + ((r.masked || []).length ? ", " + r.masked.length + " masked" : "") + " · " + what })])]);
       det.addEventListener("toggle", function () {
         if (!det.open || det.dataset.loaded) return;
         det.dataset.loaded = 1;
-        det.appendChild(h("div", { cls: "body" }, renderMessages(r.messages || [], 0)));
+        det.appendChild(h("div", { cls: "body" }, (r.messages || []).map(function (m, k) {
+          var node = renderMessages([m], k)[0];
+          if (m.weight === 0) {
+            var why = ((r.masked || []).filter(function (x) { return x.message === k; })[0] || {}).reason || "masked";
+            node.classList.add("masked");
+            node.insertBefore(h("div", { cls: "hint", text: "not trained on (weight 0): " + why }), node.firstChild);
+          }
+          return node;
+        })));
       });
       convs.appendChild(det);
     });
@@ -1844,15 +1928,19 @@ function renderDsBeh() {
   box.appendChild(h("div", { cls: "panel" }, [
     h("div", { cls: "row" }, [h("b", { text: "Behaviours in the distilled attempts" }), h("span", { cls: "hint", text: pool.length + " attempts" }), h("span", { cls: "grow" }), metric]),
     h("p", { cls: "hint", style: "margin:6px 0 10px" }, ["Cell = share of attempts in that repo where the detector fired (src/eval/behavior.py, the same detectors as the Behaviour issues tab). ",
-      "\"Resolved only\" shows what a resolved-only training set would still teach; the lift column compares failed vs resolved attempts (above 1 = the behaviour goes with failure). Click a cell to list those attempts."]),
+      "\"Resolved only\" shows what a resolved-only training set would still teach. ",
+      h("b", { text: "Lift" }), " = how much more often a behaviour shows up in failed runs than in solved runs: (share of failed runs with it) / (share of solved runs with it). ",
+      "2.0 = twice as common when the model fails, so it is a habit worth training away; about 1 = unrelated to success; below 1 = more common in solved runs. ",
+      "Failed runs that our wall clock cut off are left out of lift (they never got to finish, so they would skew it). Click a cell to list those attempts."]),
     h("div", { id: "dsb-map", style: "overflow:auto; max-height:600px" })
   ]));
   var tbl = h("table", { cls: "bh-map" });
-  tbl.appendChild(h("thead", null, [h("tr", null, [h("th", { text: "Behaviour" }), h("th", { text: "all", title: "every repo" }), h("th", { text: "lift", title: "share among failed / share among resolved" })]
+  tbl.appendChild(h("thead", null, [h("tr", null, [h("th", { text: "Behaviour" }), h("th", { text: "all", title: "every repo" }), h("th", { text: "lift", title: "share among finished failed runs / share among solved runs (above 1 = goes with failure)" })]
     .concat(repos.map(function (r) { return h("th", { text: r }); })))]));
   var tb = h("tbody");
   function share(rows, id) { return rows.length ? rows.filter(function (r) { return (r.issues || []).indexOf(id) >= 0; }).length / rows.length : 0; }
-  var solved = all.filter(function (r) { return r.resolved; }), failed = all.filter(function (r) { return !r.resolved; });
+  // Failures cut off by our wall clock are unfinished (not failed): keep them out of lift.
+  var solved = all.filter(function (r) { return r.resolved; }), failed = all.filter(function (r) { return !r.resolved && !r.cut_off; });
   det.forEach(function (x) {
     var tr = h("tr");
     tr.appendChild(h("td", { cls: "lbl", title: x.title + (x.ft_target ? "\nFine-tuning target: " + x.ft_target : ""), onclick: function () { dsGo({ issue: x.id }); } },
@@ -1865,7 +1953,7 @@ function renderDsBeh() {
         style: cnt ? "background:rgba(196,60,60," + (0.08 + 0.72 * s).toFixed(2) + ");color:" + (s > 0.55 ? "#fff" : "var(--ink)") : "",
         onclick: function () { dsGo({ issue: x.id, repo: c[0], preset: m === "resolved" ? "solved" : m === "failed" ? "failed" : "" }); } });
       tr.appendChild(td);
-      if (i === 0) tr.appendChild(h("td", { cls: "cell", text: lift == null ? (share(failed, x.id) ? "∞" : "") : lift.toFixed(1), title: "failed " + Math.round(100 * share(failed, x.id)) + "% vs resolved " + Math.round(100 * share(solved, x.id)) + "%" }));
+      if (i === 0) tr.appendChild(h("td", { cls: "cell", text: lift == null ? (share(failed, x.id) ? "∞" : "") : lift.toFixed(1), title: "finished failed runs " + Math.round(100 * share(failed, x.id)) + "% (" + failed.length + " runs) vs solved " + Math.round(100 * share(solved, x.id)) + "% (" + solved.length + " runs)" }));
     });
     tb.appendChild(tr);
   });
@@ -1906,15 +1994,434 @@ function render() {
   if (S.tab === "compare") renderCompare();
   if (S.tab === "live" && S.live) drawLive(S.live, problemLines(S.live.log));
 }
+/* ---------- Dataset tab: the exported training rows (export --hf), read exactly as they go into training ---------- */
+S.hf = { idx: null, loading: false, sel: hashGet("row"), row: null, view: "json", wrap: true, breaks: true, name: hashGet("ds") || "hf_rft", list: null,
+         f: { split: "", repo: "", kind: "", tier: "", mask: "", q: "" } };
+var HF_TIPS = {
+  breaks: "Show the \\n inside strings as real line breaks, so code, diffs and thoughts read naturally. Off = the exact JSON text.",
+  tier: "A = the run called submit_patch (complete). B = solved, but our wall clock stopped it before it submitted.",
+  rank: "1 = this task's best clean run (tier A first, then fewest tool calls, then least thinking). The weight (1 / kept runs of the task) lets every task count the same.",
+  repo: "The SWE-Gym repository of the task.",
+  split: "train or validation. Assigned per task, so all runs of a task are in the same split.",
+  conv: "Which context window of the run this row is. A compaction (summarizing a long context) starts a new conversation. 'summary' rows are the summarizing call itself.",
+  tool_calls: "Tool calls of the whole run (not just this conversation). Kaggle allows 35.",
+  think: "Thinking tokens over the whole run.",
+  kaggle: "Estimated Kaggle minutes of the whole run (limit 6).",
+  trained: "Assistant turns in this conversation that the model is trained on (weight 1). A turn = one model reply: its thought plus its tool call.",
+  masked: "Assistant turns in this conversation kept only as context (weight 0): the model sees them but is not trained on them. See the Masked turns view.",
+  messages: "All messages in this row: system, user (task), assistant turns and tool results."
+};
+function hfLoadList() {
+  return getJSON("/api/hfds/list").then(function (d) { S.hf.list = d.datasets || []; if (S.tab === "hfds") renderHf(); });
+}
+function hfAid(r) { return r.instance_id + ".a" + r.attempt; }
+function hfRows() {
+  var f = S.hf.f, q = f.q.toLowerCase();
+  return (S.hf.idx.rows || []).filter(function (r) {
+    if (f.split && r.split !== f.split) return false;
+    if (f.repo && (r.repo || "").split("/").pop() !== f.repo) return false;
+    if (f.kind && r.kind !== f.kind) return false;
+    if (f.tier && r.tier !== f.tier) return false;
+    if (f.mask === "masked" && !r.masked_turns) return false;
+    if (f.mask === "clean" && r.masked_turns) return false;
+    if (q && (r.id + " " + (r.mask_reasons || []).join(" ")).toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  });
+}
+function renderHf() {
+  var box = $("tab-hfds");
+  if (!S.hf.idx) {
+    if (!S.hf.loading) {
+      S.hf.loading = true;
+      box.replaceChildren(h("p", { cls: "empty", text: "Loading the exported dataset…" }));
+      if (!S.hf.list) hfLoadList();
+      getJSON("/api/hfds?name=" + encodeURIComponent(S.hf.name)).then(function (d) { S.hf.idx = d; S.hf.loading = false; renderHf(); });
+    }
+    return;
+  }
+  var d = S.hf.idx, f = S.hf.f;
+  box.replaceChildren();
+  // which built set
+  var pick = h("select", { id: "hf-ds" }, (S.hf.list || [{ name: S.hf.name }]).map(function (x) {
+    var op = h("option", { value: x.name, text: "data/" + x.name + (x.conversations != null ? " · " + fmt(x.conversations) + " rows" : "") + (x.built ? " · built " + x.built.replace("T", " ") : "") });
+    if (x.name === S.hf.name) op.selected = true;
+    return op;
+  }));
+  pick.addEventListener("change", function () { S.hf.name = pick.value; hashSet("ds", pick.value); S.hf.idx = null; S.hf.row = null; S.hf.sel = ""; renderHf(); });
+  box.appendChild(h("div", { cls: "row", style: "margin-bottom:10px" }, [h("b", { text: "Dataset" }), pick,
+    h("button", { cls: "btn", text: "Reload", onclick: function () { S.hf.idx = null; S.hf.row = null; hfLoadList(); renderHf(); } }),
+    h("span", { cls: "grow" }), h("button", { cls: "btn", text: "Build a new one", onclick: function () { showTab("build"); } })]));
+  if (d.error) { box.appendChild(h("div", { cls: "panel" }, [h("p", { cls: "empty", text: d.error })])); return; }
+  var st = d.stats || {}, rows = d.rows || [];
+  var tasks = {};
+  rows.forEach(function (r) { tasks[r.instance_id] = 1; });
+  // the filters this set was built with (config.json), beside the numbers
+  var cfgBox = h("div", { cls: "panel hf-cfg" }, [h("div", { cls: "row" }, [h("b", { text: "Built with these filters" }), h("span", { cls: "grow" }),
+      d.config ? h("button", { cls: "btn", text: "Edit in Build tab", onclick: function () {
+        S.build.cfg = JSON.parse(JSON.stringify(d.config)); S.build.name = d.name; S.build.preview = null; showTab("build");
+        if (S.build.defaults) buildPreview();
+      } }) : null]),
+    d.describe ? h("dl", null, [].concat.apply([], d.describe.map(function (x) { return [h("dt", { text: x[0] }), h("dd", { text: x[1] })]; })))
+      : h("p", { cls: "hint", text: "No config.json: this set was built before builds saved their filters. Rebuild it in the Build dataset tab." }),
+    st.built ? h("div", { cls: "hint", style: "margin-top:6px", text: "Built " + st.built.replace("T", " ") + " · data/" + d.name }) : null]);
+  var kpis = h("div", { cls: "kpis" }, [
+    ["Rows (conversations)", fmt(rows.length), fmt((st.split || {}).train) + " train · " + fmt((st.split || {}).validation) + " validation"],
+    ["Runs", fmt(st.attempts), Object.keys(tasks).length + " tasks"],
+    ["Agent / summary rows", fmt((st.kind || {}).agent) + " / " + fmt((st.kind || {}).summary), "summaries capped per task"],
+    ["Turns trained / masked", fmt(st.train_turns) + " / " + fmt(st.masked_turns), "masked = weight 0, context only"]
+  ].map(function (k) { return h("div", { cls: "kpi" }, [h("b", { text: k[1] }), h("span", { text: k[0] + " · " + k[2] })]); }));
+  box.appendChild(h("div", { style: "margin-bottom:12px" }, [kpis]));
+
+  function sel(key, label, opts) {
+    var s = h("select", null, [h("option", { value: "", text: label })].concat(opts.map(function (o) {
+      var v = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o, op = h("option", { value: v, text: t });
+      if (f[key] === v) op.selected = true;
+      return op;
+    })));
+    s.addEventListener("change", function () { f[key] = s.value; renderHf(); });
+    return s;
+  }
+  var repos = dsUniq(rows, function (r) { return (r.repo || "").split("/").pop(); });
+  var q = h("input", { type: "search", placeholder: "Search id or mask reason", value: f.q });
+  q.addEventListener("change", function () { f.q = q.value; renderHf(); });
+  var list = hfRows();
+  var listBox = h("div", { cls: "hf-list", id: "hf-list" }, list.length ? list.map(function (r) {
+    return h("div", { cls: "hf-item" + (r.id === S.hf.sel ? " sel" : ""), "data-id": r.id, onclick: function () { hfOpen(r.id); } }, [
+      h("b", { text: r.instance_id }),
+      h("span", null, [h("span", { cls: "pill" + (r.tier === "A" ? " a" : ""), text: "tier " + r.tier }), h("span", { cls: "pill", text: r.kind }),
+        r.masked_turns ? h("span", { cls: "pill m", text: r.masked_turns + " masked" }) : null,
+        "a" + r.attempt + " · conv " + (r.segment + 1) + " · rank " + r.task_rank + " · " + r.train_turns + " trained"])]);
+  }) : [h("p", { cls: "empty", style: "padding:10px", text: "No rows match these filters." })]);
+  var side = h("div", { cls: "hf-side" }, [
+    h("div", { cls: "hf-filters" }, [q, sel("split", "All splits", ["train", "validation"]), sel("kind", "All kinds", ["agent", "summary"]),
+      sel("repo", "All repos", repos), sel("tier", "All tiers", [["A", "Tier A"], ["B", "Tier B"]]),
+      sel("mask", "Masked or not", [["masked", "Has masked turns"], ["clean", "No masked turns"]])]),
+    h("div", { cls: "hint", text: list.length + " of " + rows.length + " rows · ↑ ↓ or j k to move" }),
+    listBox, cfgBox]);
+  box.appendChild(h("div", { cls: "hf" }, [side, h("div", { id: "hf-main", style: "min-width:0" })]));
+  if (!list.some(function (r) { return r.id === S.hf.sel; })) S.hf.sel = list.length ? list[0].id : "";
+  if (S.hf.sel) hfOpen(S.hf.sel);
+}
+function hfOpen(id) {
+  S.hf.sel = id;
+  hashSet("row", id);
+  Array.prototype.forEach.call(document.querySelectorAll("#hf-list .hf-item"), function (el) { el.classList.toggle("sel", el.dataset.id === id); });
+  var cur = document.querySelector('#hf-list .hf-item[data-id="' + id + '"]');
+  if (cur) cur.scrollIntoView({ block: "nearest" });
+  if (S.hf.row && S.hf.row.row.id === id) { hfRenderMain(); return; }
+  if ($("hf-main")) $("hf-main").replaceChildren(h("p", { cls: "empty", text: "Loading " + id + "…" }));
+  getJSON("/api/hfds/row?name=" + encodeURIComponent(S.hf.name) + "&id=" + encodeURIComponent(id)).then(function (d) {
+    if (S.hf.sel !== id) return;
+    if (d.error) { S.hf.row = null; if ($("hf-main")) $("hf-main").replaceChildren(h("p", { cls: "empty", text: d.error })); return; }
+    S.hf.row = d;
+    hfRenderMain();
+  });
+}
+function hfStep(dir) {
+  var list = hfRows(), i = list.map(function (r) { return r.id; }).indexOf(S.hf.sel);
+  var j = Math.max(0, Math.min(list.length - 1, i + dir));
+  if (list[j] && list[j].id !== S.hf.sel) hfOpen(list[j].id);
+}
+document.addEventListener("keydown", function (e) {
+  if (S.tab !== "hfds" || /^(INPUT|SELECT|TEXTAREA)$/.test((e.target || {}).tagName || "")) return;
+  if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); hfStep(1); }
+  if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); hfStep(-1); }
+});
+function hfEsc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+// Pretty JSON with light colouring. `breaks` shows the \n escapes inside strings as real line breaks.
+function hfJsonHtml(obj, breaks) {
+  var lastKey = "";
+  return hfEsc(JSON.stringify(obj, null, 2)).replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, function (m, str, colon, lit) {
+    if (str && colon) { lastKey = str; return '<span class="jk">' + str + "</span>" + colon; }
+    var key = lastKey;
+    lastKey = "";
+    if (str && key === '"mask_reason"') return '<span class="jw0" title="why this turn is masked">' + str + "</span>";
+    if (str) {
+      var t = breaks ? str.replace(/\\(\\|n|t|r)/g, function (x, c) { return c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "" : x; }) : str;
+      return '<span class="js">' + t + "</span>";
+    }
+    if (lit) return '<span class="jb">' + m + "</span>";
+    if (key === '"weight"' && m === "0") return '<span class="jw0" title="masked: not trained on">0</span>';
+    return '<span class="jn">' + m + "</span>";
+  });
+}
+function hfRenderMain() {
+  var main = $("hf-main");
+  if (!main || !S.hf.row) return;
+  var r = S.hf.row.row, a = S.hf.row.attempt || {};
+  main.replaceChildren();
+  // 1. Analysis: what this row is, and why its run is in the training set
+  var masked = (r.messages || []).filter(function (m) { return m.role === "assistant" && m.weight === 0; }).length;
+  var gold = a.gold_lines || 0, lim = Math.max(40, 6 * gold);
+  var checks = [
+    [true, "Solved", "every FAIL_TO_PASS and PASS_TO_PASS test passes" + (a.f2p ? " (target tests " + a.f2p + ")" : "")],
+    [!a.mentions_hint && !a.hint_leak, "No use of the hints", a.hints_used ? "hints were shown during collection, removed from this prompt, and never cited" : "no hints were shown"],
+    [(a.kaggle_minutes || 0) <= 6, "Fits Kaggle time", fmt(a.kaggle_minutes) + " estimated minutes (limit 6)"],
+    [!a.touches_tests, "No test edits", "the patch changes no tests or test config"],
+    [(a.agent_lines || 0) <= lim, "Small patch", fmt(a.agent_lines) + " changed lines (reference " + fmt(gold) + ", limit " + lim + ")"],
+    [!(a.issues || []).some(function (x) { return ["B24", "B25", "B17"].indexOf(x) >= 0; }), "No loops, stays on task", "no looping thoughts (B24, B25), no pip / curl / site-packages (B17)"],
+    [true, fmt(a.masked_turns || 0) + " defective turn(s) in the run", "allowed up to 20% of model calls; they are masked here, not trained on"]
+  ];
+  var ck = h("div", { cls: "hf-checks" });
+  checks.forEach(function (c) {
+    ck.appendChild(h("span", { cls: c[0] ? "yes" : "no", text: c[0] ? "✓" : "✗" }));
+    ck.appendChild(h("span", null, [h("b", { text: c[1] }), h("span", { cls: "hint", text: " · " + c[2] })]));
+  });
+  var facts = [["Repo", (r.repo || "").split("/").pop(), HF_TIPS.repo], ["Split", r.split, HF_TIPS.split], ["Conversation", (r.segment + 1) + " of the run · " + r.kind, HF_TIPS.conv],
+    ["Tier", r.tier, HF_TIPS.tier], ["Rank in task", r.task_rank + " · weight " + r.task_weight, HF_TIPS.rank],
+    ["Tool calls (run)", fmt(r.tool_calls), HF_TIPS.tool_calls], ["Thinking tokens (run)", fmt(r.think_tokens), HF_TIPS.think], ["Kaggle min (run)", fmt(r.kaggle_minutes), HF_TIPS.kaggle],
+    ["Turns trained here", fmt(r.train_turns), HF_TIPS.trained], ["Turns masked here", fmt(masked) + ((r.mask_reasons || []).length ? " · " + r.mask_reasons.join(", ") : ""), HF_TIPS.masked],
+    ["Messages", fmt((r.messages || []).length), HF_TIPS.messages]];
+  main.appendChild(h("div", { cls: "panel" }, [
+    h("div", { cls: "row" }, [h("b", { text: r.id }), h("span", { cls: "yes", text: "In the training set" }), h("span", { cls: "grow" }),
+      h("button", { cls: "btn", text: "Open full audit", onclick: function () { hfAudit(hfAid(r)); } })]),
+    h("div", { cls: "hf-facts" }, facts.map(function (x) { return h("div", null, [h("span", { text: x[0], tip: x[2] }), x[1] == null ? "—" : String(x[1])]); })),
+    h("details", null, [h("summary", { cls: "hint", text: "Why this run is a candidate" }), h("div", { style: "margin-top:6px" }, [ck])])
+  ]));
+  // 2. The row itself
+  var bar = h("div", { cls: "hf-bar" });
+  bar.appendChild(h("div", { cls: "chips" }, [["json", "JSON row"], ["chat", "Conversation"], ["masked", "Masked turns (" + masked + ")"]].map(function (v) {
+    return h("span", { cls: "chip" + (S.hf.view === v[0] ? " on" : ""), text: v[1], onclick: function () { S.hf.view = v[0]; hfRenderMain(); } });
+  })));
+  function box(id, label, key, tip) {
+    var c = h("input", { type: "checkbox", id: id });
+    c.checked = S.hf[key];
+    c.addEventListener("change", function () { S.hf[key] = c.checked; hfRenderMain(); });
+    return h("label", { for: id, tip: tip }, [c, label]);
+  }
+  bar.appendChild(box("hf-wrap", "Wrap lines", "wrap"));
+  if (S.hf.view === "json") bar.appendChild(box("hf-breaks", "Show \\n as line breaks", "breaks", HF_TIPS.breaks));
+  bar.appendChild(h("span", { cls: "grow" }));
+  bar.appendChild(h("span", { cls: "hint", text: fmt(JSON.stringify(r).length) + " chars" }));
+  bar.appendChild(h("button", { cls: "btn", text: "Copy JSON", onclick: function (e) {
+    var b = e.target;
+    navigator.clipboard.writeText(JSON.stringify(r, null, 2)).then(function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy JSON"; }, 1200); },
+      function () { b.textContent = "Copy failed"; });
+  } }));
+  bar.appendChild(h("button", { cls: "btn", text: "↑ Prev", onclick: function () { hfStep(-1); } }));
+  bar.appendChild(h("button", { cls: "btn", text: "Next ↓", onclick: function () { hfStep(1); } }));
+  var viewer;
+  if (S.hf.view === "json") {
+    viewer = h("pre", { cls: "hf-pre" + (S.hf.wrap ? "" : " nowrap") });
+    viewer.innerHTML = hfJsonHtml(r, S.hf.breaks);
+  } else if (S.hf.view === "masked") {
+    viewer = h("div", { cls: "hf-chat" }, hfMaskedCards(r));
+  } else {
+    viewer = h("div", { cls: "hf-chat" }, (r.messages || []).map(function (m, k) {
+      var node = renderMessages([{ role: m.role, content: m.content, reasoning_content: m.reasoning_content, tool_calls: m.tool_calls }], k)[0];
+      node.id = "hf-msg-" + k;
+      if (m.role === "assistant") node.insertBefore(h("div", { cls: m.weight === 0 ? "no" : "yes", style: "font-size:11px",
+        text: m.weight === 0 ? "weight 0 · not trained on · " + (m.mask_reason || "masked") : "weight 1 · trained on" }), node.firstChild);
+      if (m.weight === 0) node.classList.add("masked");
+      Array.prototype.forEach.call(node.querySelectorAll("pre"), function (pre) { pre.classList.add("hf-pre"); if (!S.hf.wrap) pre.classList.add("nowrap"); });
+      return node;
+    }));
+  }
+  main.appendChild(h("div", { cls: "panel", style: "margin-top:12px" }, [bar, viewer]));
+}
+// Masked view: each weight-0 turn with why it is masked, what the model wrote, and the tool result it got.
+function hfMaskedCards(r) {
+  var msgs = r.messages || [], out = [];
+  msgs.forEach(function (m, k) {
+    if (m.role !== "assistant" || m.weight !== 0) return;
+    var ids = (m.tool_calls || []).map(function (t) { return t.id; });
+    var results = msgs.filter(function (x) { return x.role === "tool" && ids.indexOf(x.tool_call_id) >= 0; });
+    var why = m.mask_reason || "masked";
+    var card = h("div", { cls: "mcard" }, [
+      h("div", { cls: "row" }, [h("b", { cls: "no", text: why }), h("span", { cls: "hint", text: dsWhyText(why) }), h("span", { cls: "grow" }),
+        h("button", { cls: "btn", text: "Show in conversation", onclick: function () {
+          S.hf.view = "chat"; hfRenderMain();
+          var n = $("hf-msg-" + k); if (n) { n.scrollIntoView({ behavior: "smooth", block: "center" }); n.style.outline = "2px solid #f0b400"; }
+        } })]),
+      h("div", { cls: "hint", text: "message #" + k + " · what the model wrote:" })]);
+    renderMessages([{ role: m.role, content: m.content, reasoning_content: m.reasoning_content, tool_calls: m.tool_calls }], k).forEach(function (n) { card.appendChild(n); });
+    if (results.length) {
+      card.appendChild(h("div", { cls: "hint", text: "what the tool returned:" }));
+      results.forEach(function (x) { renderMessages([x], msgs.indexOf(x)).forEach(function (n) { card.appendChild(n); }); });
+    }
+    Array.prototype.forEach.call(card.querySelectorAll("pre"), function (pre) { pre.classList.add("hf-pre"); if (!S.hf.wrap) pre.classList.add("nowrap"); });
+    out.push(card);
+  });
+  return out.length ? out : [h("p", { cls: "empty", text: "No masked turns in this conversation: every assistant turn is trained on." })];
+}
+function hfAudit(aid) {
+  showTab("dsdata");
+  (function wait(n) { if (S.ds.data && !S.ds.loading) dsAudit(aid); else if (n < 100) setTimeout(function () { wait(n + 1); }, 150); })(0);
+}
+/* ---------- Build dataset tab: choose the filters, see what passes, build the training set ---------- */
+S.build = { defaults: null, cfg: null, preview: null, name: "hf_rft", timer: 0, status: null, poll: 0 };
+var BUILD_TIPS = {
+  max_kaggle_minutes: "Estimated time of the whole run on Kaggle's 4xL4 (model calls at single-agent speed + tool time). Kaggle's limit is 6 minutes.",
+  tiers: "A = the run called submit_patch (a complete run). B = the patch already passed, but our 12-minute wall clock stopped the run before it submitted (good steps, no ending).",
+  repos: "Leave all checked to use every repo. Uncheck a repo to drop its runs (e.g. to test that gains hold outside pandas/moto/MONAI).",
+  hints: "SWE-Gym hints were shown during collection for some tasks and removed from the training prompts. 'Only runs that never saw hints' is the strictest choice.",
+  patch: "A run is dropped when its patch has more changed lines than max(minimum, ratio × the reference fix): a huge patch for a small fix is suspicious.",
+  reject_issues: "A run that shows any checked behaviour is dropped entirely. B17, B24 and B25 affect the whole run; the others are usually single turns (better masked) or common habits.",
+  max_masked_share: "Defective turns are masked (not trained on), but a run with too many of them is too broken to learn from: drop it when they exceed this share of its model calls. Environment masks (the / directory bug) do not count.",
+  mask: "A masked turn stays in the conversation as context (later turns depend on it) but gets weight 0: the model is not trained on it. Unchecked = the turn is trained like any other.",
+  max_per_task: "Runs kept per task, best first (tier A, then fewest tool calls, then least thinking). More runs = more data, but the same task repeats.",
+  summaries_per_task: "Compaction-summary conversations kept per task (-1 = all, 0 = none). We train an agent, so keep few: they teach the summaries the model also writes on Kaggle.",
+  val_share: "1 task in N goes to the validation split (by a hash of the task id, so the split is stable). 0 = no validation split."
+};
+function renderBuild() {
+  var box = $("tab-build");
+  if (!S.build.defaults) {
+    box.replaceChildren(h("p", { cls: "empty", text: "Loading the filter options…" }));
+    getJSON("/api/build/defaults").then(function (d) {
+      S.build.defaults = d;
+      S.build.cfg = JSON.parse(JSON.stringify(d.config));
+      renderBuild(); buildPreview();
+    });
+    return;
+  }
+  var c = S.build.cfg, d = S.build.defaults;
+  box.replaceChildren();
+  function changed() { clearTimeout(S.build.timer); S.build.timer = setTimeout(buildPreview, 250); }
+  function num(key, label, attrs, unit) {
+    var i = h("input", Object.assign({ type: "number", id: "b-" + key, value: c[key], style: "width:90px" }, attrs || {}));
+    i.addEventListener("input", function () { var v = parseFloat(i.value); if (!isNaN(v)) { c[key] = v; changed(); } });
+    return h("label", { cls: "b-field", for: "b-" + key }, [h("span", { text: label, tip: BUILD_TIPS[key] }), h("span", null, [i, unit ? " " + unit : null])]);
+  }
+  function check(key, label, sub) {
+    var i = h("input", { type: "checkbox", id: "b-" + key });
+    i.checked = !!c[key];
+    i.addEventListener("change", function () { c[key] = i.checked; changed(); });
+    return h("label", { cls: "b-check", for: "b-" + key }, [i, h("span", null, [label, sub ? h("span", { cls: "hint", text: " · " + sub }) : null])]);
+  }
+  function listChecks(key, items, invertEmpty) {  // items: [[value, label, sub]]
+    var all = items.map(function (x) { return x[0]; });
+    var on = function (v) { return invertEmpty && !c[key].length ? true : c[key].indexOf(v) >= 0; };
+    return h("div", { cls: "b-list" }, items.map(function (x) {
+      var i = h("input", { type: "checkbox", id: "b-" + key + "-" + x[0] });
+      i.checked = on(x[0]);
+      i.addEventListener("change", function () {
+        var cur = invertEmpty && !c[key].length ? all.slice() : c[key].slice();
+        cur = i.checked ? cur.concat([x[0]]) : cur.filter(function (v) { return v !== x[0]; });
+        c[key] = invertEmpty && cur.length === all.length ? [] : all.filter(function (v) { return cur.indexOf(v) >= 0; });
+        changed();
+      });
+      return h("label", { cls: "b-check", for: i.id }, [i, h("span", null, [x[1], x[2] ? h("span", { cls: "hint", text: " · " + x[2] }) : null])]);
+    }));
+  }
+  var p = S.build.preview || {}, masked = p.masked || {};
+  var repos = Object.keys((p.repos_all || p.repos || {})).sort();
+  var hintSel = h("select", { id: "b-hints" }, [["any", "Any run"], ["unhinted", "Only runs that never saw hints"]].map(function (o) {
+    var op = h("option", { value: o[0], text: o[1] }); if (c.hints === o[0]) op.selected = true; return op;
+  }));
+  hintSel.addEventListener("change", function () { c.hints = hintSel.value; changed(); });
+  var issues = (d.issues || []).filter(function (x) { return x.detector; }).map(function (x) { return [x.id, x.id + " " + x.title]; });
+  var form = h("div", { cls: "b-form" }, [
+    h("div", { cls: "panel" }, [h("h3", { text: "1. Which runs pass" }),
+      h("p", { cls: "hint", text: "Every run must have solved its task (all FAIL_TO_PASS and PASS_TO_PASS tests pass). Then:" }),
+      num("max_kaggle_minutes", "Max Kaggle minutes", { step: 0.5, min: 0 }, "min"),
+      h("div", { cls: "b-field" }, [h("span", { text: "Tiers", tip: BUILD_TIPS.tiers }), listChecks("tiers", [["A", "A", "submitted"], ["B", "B", "solved, cut before submitting"]])]),
+      h("div", { cls: "b-field" }, [h("span", { text: "Hints", tip: BUILD_TIPS.hints }), hintSel]),
+      check("reject_hint_mentions", "Drop runs that mention the hints", "the model writes \"the hint says…\""),
+      check("reject_hint_leak", "Drop runs that leak hint text", "the hint text appears in a conversation"),
+      check("reject_test_edits", "Drop runs that edit tests or test config"),
+      h("div", { cls: "b-field" }, [h("span", { text: "Max patch size", tip: BUILD_TIPS.patch }), h("span", null, ["max(",
+        (function () { var i = h("input", { type: "number", value: c.patch_min_lines, min: 0, style: "width:64px" }); i.addEventListener("input", function () { c.patch_min_lines = +i.value || 0; changed(); }); return i; })(),
+        " lines, ",
+        (function () { var i = h("input", { type: "number", value: c.patch_ratio, min: 0, step: 0.5, style: "width:64px" }); i.addEventListener("input", function () { c.patch_ratio = +i.value || 0; changed(); }); return i; })(),
+        " × reference)"])]),
+      num("max_masked_share", "Max defective turns", { step: 0.05, min: 0, max: 1 }, "share of model calls"),
+      h("div", { cls: "b-field" }, [h("span", { text: "Repos", tip: BUILD_TIPS.repos }), listChecks("repos", repos.map(function (r) { return [r, r]; }), true)]),
+      h("details", { cls: "b-more" }, [h("summary", { text: "Drop runs with these behaviours (" + c.reject_issues.join(", ") + ")", tip: BUILD_TIPS.reject_issues }),
+        listChecks("reject_issues", issues)])]),
+    h("div", { cls: "panel" }, [h("h3", { text: "2. Which turns are masked (weight 0)", tip: BUILD_TIPS.mask }),
+      h("p", { cls: "hint", text: "Masked turns stay in the conversation as context but are not trained on. Counts are for the runs that pass." }),
+      listChecks("mask", Object.keys(d.mask_reasons).map(function (k) { return [k, k + (masked[k] != null ? " (" + masked[k] + ")" : ""), d.mask_reasons[k]]; }))]),
+    h("div", { cls: "panel" }, [h("h3", { text: "3. How much per task" }),
+      num("max_per_task", "Runs per task", { min: 1, step: 1 }, "best first"),
+      num("summaries_per_task", "Summary conversations per task", { min: -1, step: 1 }, "-1 = all"),
+      num("val_share", "Validation: 1 task in", { min: 0, step: 1 }, "0 = none")])
+  ]);
+  box.appendChild(h("div", { cls: "b-grid" }, [form, buildSide()]));
+}
+function buildSide() {
+  var p = S.build.preview, st = S.build.status || {};
+  var side = h("div", { cls: "b-side" });
+  if (!p) { side.appendChild(h("div", { cls: "panel" }, [h("p", { cls: "empty", text: "Computing the preview…" })])); return side; }
+  if (p.error) { side.appendChild(h("div", { cls: "panel" }, [h("p", { cls: "no", text: p.error })])); return side; }
+  var kp = h("div", { cls: "kpis" }, [
+    [fmt(p.runs), "runs · of " + fmt(p.solved) + " solved"], [fmt(p.tasks), "tasks · " + fmt((p.split_tasks || {}).validation || 0) + " for validation"],
+    [fmt(p.conversations), "conversations ≈ · " + fmt(p.summaries) + " summaries"], [fmt(p.turns_trained) + " / " + fmt(p.turns_masked), "turns trained / masked ≈"]
+  ].map(function (k) { return h("div", { cls: "kpi" }, [h("b", { text: k[0] }), h("span", { text: k[1] })]); }));
+  var max = Math.max.apply(null, [1].concat(Object.values(p.rejected || {})));
+  var drops = h("table", { cls: "counts" }, [h("tbody", null, Object.keys(p.rejected || {}).map(function (w) {
+    var n = p.rejected[w], only = (p.sole || {})[w] || 0;
+    return h("tr", null, [h("td", { text: w, title: dsWhyText(w) }), h("td", { cls: "num", text: fmt(n), title: n + " solved runs have this reason" }),
+      h("td", { cls: "num hint", text: only ? "only reason: " + only : "", title: "runs this rule alone drops (no other reason)" }),
+      h("td", { style: "width:30%" }, [h("div", { cls: "bar" }, [h("i", { style: "width:" + Math.round(100 * n / max) + "%" })])])]);
+  }))]);
+  var name = h("input", { type: "text", id: "b-name", value: S.build.name, style: "width:150px" });
+  name.addEventListener("input", function () { S.build.name = name.value.trim(); });
+  var running = st.state === "running";
+  var btn = h("button", { cls: "btn b-go", text: running ? "Building…" : "Build dataset", onclick: buildStart });
+  if (running) btn.disabled = true;
+  var prog = running ? h("div", { cls: "bar", style: "margin-top:8px" }, [h("i", { style: "width:" + (st.total ? Math.round(100 * st.done / st.total) : 3) + "%;background:var(--ink)" })]) : null;
+  var result = st.state === "done" ? h("div", { cls: "row", style: "margin-top:8px" }, [h("span", { cls: "yes", text: "Built data/" + st.name }),
+      h("span", { cls: "hint", text: fmt((st.stats || {}).conversations) + " conversations, " + fmt((st.stats || {}).attempts) + " runs" }),
+      h("button", { cls: "btn", text: "Open in Dataset tab", onclick: function () { S.hf.name = st.name; S.hf.idx = null; S.hf.row = null; S.hf.sel = ""; showTab("hfds"); } })])
+    : st.state === "error" ? h("p", { cls: "no", text: "Build failed: " + st.error }) : null;
+  side.appendChild(h("div", { cls: "panel" }, [h("h3", { style: "margin-top:0", text: "What passes with these filters" }), kp,
+    h("p", { cls: "hint", text: "Tiers: A " + fmt((p.tiers || {}).A || 0) + " · B " + fmt((p.tiers || {}).B || 0) + (p.over_cap ? " · " + p.over_cap + " more pass but exceed the runs-per-task limit" : "") }),
+    h("h3", { text: "Why solved runs are dropped" }), Object.keys(p.rejected || {}).length ? drops : h("p", { cls: "hint", text: "None: every solved run passes." }),
+    h("h3", { text: "Runs per repo" }), h("p", { cls: "hint", text: Object.keys(p.repos || {}).map(function (r) { return r + " " + p.repos[r]; }).join(" · ") || "—" })]));
+  side.appendChild(h("div", { cls: "panel", style: "margin-top:12px" }, [
+    h("div", { cls: "row" }, [h("span", { text: "Save to data/" }), name, btn, h("span", { cls: "grow" }),
+      h("button", { cls: "btn", text: "Reset filters", onclick: function () { S.build.cfg = JSON.parse(JSON.stringify(S.build.defaults.config)); renderBuild(); buildPreview(); } })]),
+    h("p", { cls: "hint", style: "margin:6px 0 0", text: "Writes data/<name>/: data/train.jsonl, data/validation.jsonl, config.json (these filters), stats.json and README.md. An existing folder of that name is replaced." }),
+    prog, result]));
+  return side;
+}
+function buildPreview() {
+  fetch("/api/build/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: S.build.cfg }) })
+    .then(function (r) { return r.json(); }).then(function (p) {
+      var first = !S.build.repos;  // the repo list comes from the first (default) preview
+      if (first && p.repos) S.build.repos = Object.keys(p.repos);
+      p.repos_all = {};
+      (S.build.repos || []).forEach(function (r) { p.repos_all[r] = 1; });
+      S.build.preview = p;
+      if (S.tab !== "build") return;
+      var old = document.querySelector("#tab-build .b-side");
+      if (first || !old) { renderBuild(); return; }
+      old.replaceWith(buildSide());
+      // mask counts live in the form: refresh their labels
+      Array.prototype.forEach.call(document.querySelectorAll('#tab-build input[id^="b-mask-"]'), function (i) {
+        var k = i.id.slice(7), sp = i.nextSibling && i.nextSibling.firstChild;
+        if (sp && sp.nodeType === 3) sp.textContent = k + (p.masked && p.masked[k] != null ? " (" + p.masked[k] + ")" : "");
+      });
+    });
+}
+function buildStart() {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(S.build.name || "")) { alert("Folder name: letters, digits, '_', '-', '.' only."); return; }
+  fetch("/api/build", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: S.build.cfg, name: S.build.name }) })
+    .then(function (r) { return r.json(); }).then(function (st) {
+      S.build.status = st.error ? { state: "error", error: st.error } : st;
+      buildPoll();
+    });
+}
+function buildPoll() {
+  clearTimeout(S.build.poll);
+  var old = document.querySelector("#tab-build .b-side");
+  if (old) old.replaceWith(buildSide());
+  if (!S.build.status || S.build.status.state !== "running") return;
+  S.build.poll = setTimeout(function () {
+    getJSON("/api/build/status").then(function (st) { S.build.status = st; if (st.state === "done") hfLoadList(); buildPoll(); });
+  }, 700);
+}
 function showTab(name) {
   S.tab = name; hashSet("tab", name);
   Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"), function (t) { t.classList.toggle("on", t.dataset.tab === name); });
-  ["live", "tasks", "diag", "config", "compare", "behavior", "dsdata", "dsbeh"].forEach(function (n) { $("tab-" + n).hidden = n !== name; });
+  ["live", "tasks", "diag", "config", "compare", "behavior", "dsdata", "dsbeh", "build", "hfds"].forEach(function (n) { $("tab-" + n).hidden = n !== name; });
   if (name !== "behavior") hashSet("issue", "");
   else if (!S.bh.drawn) renderBehavior();
   // The task detail panel is shared: it moves to the distilled tab when an attempt is audited there.
   if (name === "tasks" && S.ds.audit) { S.ds.audit = ""; S.task = null; DETAIL.hidden = true; $("tab-tasks").appendChild(DETAIL); }
   if (name === "dsdata" || name === "dsbeh") renderDistilled(name);
+  if (name === "hfds") renderHf();
+  if (name === "build") renderBuild();
   render();
 }
 function hashGet(k) { var m = new URLSearchParams(location.hash.slice(1)); return m.get(k) || ""; }

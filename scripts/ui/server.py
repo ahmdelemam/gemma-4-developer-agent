@@ -64,6 +64,33 @@ def _sync_now() -> dict:
         return {"synced": False, "error": str(exc)[:300]}
 
 
+# Build dataset tab: one build at a time, in a background thread; the page polls /api/build/status.
+_build = {"state": "idle", "done": 0, "total": 0, "name": "", "error": "", "stats": None}
+
+
+def _start_build(cfg: dict, name: str) -> dict:
+    out = dataset.hf_dir(name)
+    if out is None:
+        return {"error": "folder name: letters, digits, '_', '-', '.' only"}
+    with _lock:
+        if _build["state"] == "running":
+            return {"error": "a build is already running"}
+        _build.update(state="running", done=0, total=0, name=name, error="", stats=None)
+
+    def progress(done: int, total: int) -> None:
+        _build.update(done=done, total=total)
+
+    def run() -> None:
+        try:
+            stats = dataset.build_hf(cfg, out, log=lambda *_: None, progress=progress)
+            _build.update(state="done", stats={k: stats[k] for k in ("conversations", "attempts", "tasks", "train_turns", "masked_turns")})
+        except Exception as exc:
+            _build.update(state="error", error=str(exc)[:500])
+
+    threading.Thread(target=run, daemon=True).start()
+    return dict(_build)
+
+
 class Handler(BaseHTTPRequestHandler):
     def _json(self, payload: object, status: int = 200) -> None:
         body = json.dumps(payload, default=str).encode()
@@ -104,6 +131,21 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/distill/task":
             t = dataset.task(one("id"))
             self._json(t if t else {"error": "attempt not found"}, 200 if t else 404)
+        elif path == "/api/hfds/list":  # built training sets (folders under data/)
+            self._json({"datasets": dataset.hf_datasets()})
+        elif path == "/api/hfds":  # one built training set: row list without messages, config, stats
+            out = dataset.hf_dir(one("name") or dataset.HF_DIR.name)
+            idx = dataset.hf_index(out) if out else {"error": "bad dataset name", "rows": []}
+            self._json({k: v for k, v in idx.items() if k != "_where"})
+        elif path == "/api/hfds/row":
+            out = dataset.hf_dir(one("name") or dataset.HF_DIR.name)
+            r = dataset.hf_row(one("id"), out) if out else None
+            self._json(r if r else {"error": "row not found"}, 200 if r else 404)
+        elif path == "/api/build/defaults":
+            self._json({"config": dataset.build_config(), "mask_reasons": dataset.MASK_REASONS,
+                        "issues": behavior.load_catalog().get("issues", [])})
+        elif path == "/api/build/status":
+            self._json(dict(_build))
         elif path == "/api/compare":
             cmp = run_store.compare(one("a"), one("b"))
             self._json(cmp if cmp else {"error": "run not found"}, 200 if cmp else 404)
@@ -112,7 +154,19 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_POST(self) -> None:
-        if self.path.split("?", 1)[0] != "/api/notes":
+        path = self.path.split("?", 1)[0]
+        if path in ("/api/build/preview", "/api/build"):
+            try:
+                data = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                cfg = data.get("config") or {}
+                if path == "/api/build/preview":
+                    self._json(dataset.build_preview(cfg))
+                else:
+                    self._json(_start_build(cfg, str(data.get("name") or "")))
+            except Exception as exc:
+                self._json({"error": str(exc)[:300]}, 400)
+            return
+        if path != "/api/notes":
             self.send_error(404)
             return
         try:
