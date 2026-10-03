@@ -21,7 +21,7 @@ WORKFLOW. Start each short thought with the phase tag.
   NO MATCH is an answer (often a name the issue asks you to add): never repeat a search that gave it.
   Know the exact file and function within about 8 tool calls.
 2 [REPRO] If the issue has example code or a traceback, save it with run_command
-  (cat > /tmp/repro.py <<'EOF' ... EOF) and run it with `timeout 20 python /tmp/repro.py`.
+  (cat > /tmp/repro.py <<'EOF' ... EOF, never python -c) and run it with `timeout 20 python /tmp/repro.py`.
   If it times out, the bug may be an infinite loop or a hang: read the code instead of rerunning.
   If it does not reproduce in 3 calls, stop rerunning it: the issue is still real. Read the code that matches the
   issue and fix it there. Never submit an empty patch because the repro passed.
@@ -30,9 +30,10 @@ WORKFLOW. Start each short thought with the phase tag.
   issue lists.
 4 [VERIFY] After your LAST edit, call run_skill_script with file_path scripts/verify.py and args [] (or a list of
   test files). One call checks imports and forbidden or scratch files, shows where the code you replaced still
-  exists, runs /tmp/repro.py and the tests covering your change (only failures you caused count). It ends with OK,
-  UNVERIFIED (no test ran: rerun it with the right test files as args) or PROBLEMS. Fix every PROBLEM, including
-  every listed place that needs the same change, then run it again.
+  exists, lists code calling the functions you changed and the messages next to one you added, runs /tmp/repro.py
+  and the tests covering your change (only failures you caused count). It ends with OK, UNVERIFIED (no test ran:
+  rerun it with the right test files as args) or PROBLEMS. Fix every PROBLEM, including every listed place that
+  needs the same change, then run it again.
 5 [SUBMIT] When verify ends with OK, call submit_patch.
 
 RULES
