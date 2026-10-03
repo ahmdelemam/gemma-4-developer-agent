@@ -1,18 +1,22 @@
 ---
 name: swe-kit
-description: Ranked code search for the repository in /workspace. Run scripts/find_code.py with issue terms to get the most likely source files and the functions/classes that match.
+description: Code search and patch verification for the repository in /workspace. scripts/find_code.py ranks the source files for issue terms; scripts/verify.py checks a patch (imports, forbidden files, missed sites, repro, covering tests) before submit.
 ---
 
 # swe-kit
 
-Call the run_skill_script tool with three arguments: skill_name set to swe-kit, file_path set to
-scripts/find_code.py, and args set to a list of 2-6 search terms.
+Call the run_skill_script tool with three arguments: skill_name set to swe-kit, file_path set to the script, and
+args set to a list of strings.
 
+scripts/find_code.py (args: 2-6 search terms)
 - Terms: function/class/option names, module names, or a whole error message as one term.
-- Output: up to 10 source files ranked by relevance. Under each file, the functions and
-  classes (including async ones) whose names or bodies match, with line numbers.
-- Test files are listed separately at the end.
-- The first call also installs the script as /tmp/find_code.py: later searches use run_command
-  with python3 /tmp/find_code.py followed by the terms.
-- Output starts with your edits so far (git diff --stat) and earlier searches in this task.
-- Then read the best 2-3 candidates with read_file and a line range.
+- Output: your edits so far, up to 10 source files ranked by relevance with their matching functions and line
+  numbers, terms found in no file, a `sed -n` read command for each of the top 3, and related test files.
+- Files marked "about equal to #1" are as likely as #1: read them before choosing.
+
+scripts/verify.py (args: [] or a list of test files)
+- Run it after your last edit. It lists the changed files, checks that changed modules import, flags edited
+  test/config files and scratch files, shows where the code you replaced still exists, runs /tmp/repro.py and the
+  tests that cover the change, and reruns failing tests on the original code so only failures you caused count.
+- Ends with OK, UNVERIFIED (no test ran: pass the covering test files as args) or PROBLEMS (repro still failing,
+  new test failures, import errors, forbidden/scratch files, or a replaced name still used elsewhere).
