@@ -18,9 +18,12 @@ from distill import swegym
 APP_NAME = "gemma-distill"
 CONDA = "/opt/miniconda3"
 ENV = f"{CONDA}/envs/testbed"
-# Every command sees the task env first, like `conda activate testbed` in SWE-bench eval scripts.
+# Every command sees the task env first, like `conda activate testbed` in SWE-bench eval scripts, and
+# runs in /workspace: swegemma's run_command tool calls exec() without a cd and relies on the sandbox's
+# working directory, which Kaggle's Docker backend sets to /workspace. Runs before 2026-10-04 started in
+# / (the sandbox workdir), so relative paths in the agent's scripts failed (masked in the training data).
 PRELUDE = (f"export PATH={ENV}/bin:{CONDA}/bin:$PATH CONDA_PREFIX={ENV} CONDA_DEFAULT_ENV=testbed "
-           "PIP_NO_INDEX=1 PYTHONDONTWRITEBYTECODE=1; ")
+           "PIP_NO_INDEX=1 PYTHONDONTWRITEBYTECODE=1; cd /workspace 2>/dev/null || true; ")
 # /workspace becomes the repo with one commit and no history (Kaggle snapshots have no future
 # commits either). Editable installs point at /testbed: repoint them, and keep /testbed as a link
 # for build dirs (meson, setuptools develop) that hard-code it.
