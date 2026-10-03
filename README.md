@@ -98,3 +98,15 @@ Use the 20-task calibration run to read the real attempts/hour and $/attempt fro
 After pulling (or while `follow` runs), `python scripts/modal.py unify` cleans and merges every `sg_a<N>` run into `data/distilled_dataset/` (drops stale and duplicate attempts, attempts that ran during a vLLM hang and tasks whose reference patch fails; precomputes analysis, behaviour hits, thinking tokens and the estimated Kaggle minutes; it only reads `data/distilled_data/`). Each solved attempt gets `rft_reject` (why it is not RFT data, with `rft_evidence`: the model call and text where each reason fires), `rft_tier` (A = submitted, B = solved but cut off by our wall clock) and `rft_rank` (best first per task); `export --rft --max-per-task 3` writes the training file from that, with the hints removed and the time allowance set to 6 minutes.
 
 The dashboard (`python scripts/ui/server.py`) reads that folder in two tabs: **Distilled data** (filters, presets, the attempts table, the audit view with the exact training conversations, and "why solved attempts are not RFT candidates": click a reason to see every attempt it rejects and where) and **Distilled behaviour** (behaviour detectors per repo, resolved vs failed lift). **Rebuild + reload** runs `unify` first.
+
+### Get the distilled data
+
+The first distillation (2026-10-02, 8 Modal accounts, B200, `experiments/swegym_1500.txt`, 3 attempts per task, hints shown) is attached to the [`distilled-data-2026-10-03`](https://github.com/ahmdelemam/gemma-4-developer-agent/releases/tag/distilled-data-2026-10-03) release instead of the repo (`data/` stays out of git): `data/distilled_data/` with the 8 runs (`sg_a1`..`sg_a8`: bundles, ledgers, vLLM logs) and `gold/` (the reference-patch checks `unify` needs).
+
+```bash
+gh release download distilled-data-2026-10-03 -p "distilled_data_*.tar.gz" -D data
+tar -xzf data/distilled_data_2026-10-03.tar.gz -C data
+python scripts/modal.py unify
+```
+
+After `unify`: 3,497 attempts on 1,407 tasks, 581 solved (337 tasks solved at least once), 341 RFT candidates on 216 tasks (148 tier A) = 889 training conversations with `export --rft --max-per-task 3`.
