@@ -388,10 +388,10 @@ def _stage_kaggle(dst: Path) -> None:
         out = dst / rel
         out.parent.mkdir(parents=True, exist_ok=True)
         api = KaggleApi()
-        api.authenticate()
         err = "size mismatch"
         for attempt in range(6):
             try:
+                api.authenticate()  # inside the retry: a network blip on the token check must not kill setup
                 api.competition_download_file(COMPETITION, rel, path=str(out.parent), force=True, quiet=True)
                 if have(rel):
                     return rel
