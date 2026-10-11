@@ -1,1 +1,1 @@
-"""Colab-runnable LoRA training will live here after prompt/skill baseline is scored."""
+"""RFT LoRA training: data, loss and curves (rft.py) and the Modal job (modal_app.py), run by scripts/train.py."""

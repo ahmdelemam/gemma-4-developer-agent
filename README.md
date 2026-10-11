@@ -41,6 +41,7 @@ python scripts/submission.py submit "short note"
 | `scripts/run_eval.py` | Runs on the Colab VM: setup (data + pinned wheels), then the eval; uploaded by `colab.py launch` |
 | `scripts/submission.py` | Pack `agent/` into `submissions/submission.zip` and submit it |
 | `scripts/modal.py` | SWE-Gym self-distillation on Modal: run the agent on SWE-Gym, save every trajectory for SFT |
+| `scripts/train.py` | RFT LoRA training on Modal (the fine-tuning notebook as a job): checkpoints and loss curves on a volume, best adapter to HF |
 
 ## Watch a Colab eval
 
