@@ -18,8 +18,9 @@
 | `scripts/ui/server.py` (+ `dashboard.html`) | Local eval dashboard: live Colab status, scores and run debugging |
 | `scripts/submission.py` | `pack` and `submit` the agent |
 | `scripts/modal.py` | Modal SWE-Gym self-distillation CLI: `setup`, `launch`, `status`, `follow`, `logs`, `stop`, `pull`, `tasks`, `unify`, `export` (code in `src/distill/`) |
+| `scripts/train.py` | Modal RFT LoRA training CLI: `setup`, `launch`, `logs`, `stop`, `pull` (code in `src/train/`) |
 
-Library code shared by these scripts lives in `src/` (for example `src/eval/`, `src/distill/`), not in `scripts/`.
+Library code shared by these scripts lives in `src/` (for example `src/eval/`, `src/distill/`, `src/train/`), not in `scripts/`.
 
 Claude Code skills keep their own Python helpers in `.claude/skills/<skill>/scripts/`
 (`analyze-run/scripts/digest.py`: eval-run digests for failure analysis).
