@@ -774,7 +774,7 @@ def build_hf(cfg: dict | None = None, out: Path = HF_DIR, log=print, progress=No
     parts = {s: out / "data" / f"{s}.jsonl.part" for s in ("train", "validation")}
     files = {s: p.open("w", encoding="utf-8", newline="\n") for s, p in parts.items()}
     stats = {"conversations": 0, "attempts": 0, "tasks": len(by_task), "train_turns": 0, "masked_turns": 0,
-             "summaries_dropped": 0, "split": Counter(), "repo": Counter(), "kind": Counter(), "tier": Counter(),
+             "summaries_dropped": 0, "text_with_call_dropped": 0, "no_train_turns_dropped": 0, "split": Counter(), "repo": Counter(), "kind": Counter(), "tier": Counter(),
              "mask_reasons": Counter(), **drop}
     total, done = sum(len(g) for g in by_task.values()), 0
     try:
@@ -797,6 +797,14 @@ def build_hf(cfg: dict | None = None, out: Path = HF_DIR, log=print, progress=No
                             continue
                         summaries += 1
                     r = hf_record(rec, row, rank, 1 / len(group), split)
+                    # Gemma's chat template renders a turn's text after its tool results, so a turn with both
+                    # does not render as generated and shifts the turns after it: drop the conversation.
+                    if any(m["role"] == "assistant" and m["content"].strip() and m["tool_calls"] for m in r["messages"]):
+                        stats["text_with_call_dropped"] += 1
+                        continue
+                    if not r["train_turns"]:  # every turn masked (replays + a defective turn): nothing to learn
+                        stats["no_train_turns_dropped"] += 1
+                        continue
                     files[split].write(json.dumps(r, ensure_ascii=False) + "\n")
                     stats["conversations"] += 1
                     stats["train_turns"] += r["train_turns"]
@@ -898,6 +906,10 @@ Past thoughts **are** part of the prompt at inference (vLLM replays `reasoning_c
 render them in the history when applying the chat template, and check one row: the rendered prompt before each
 assistant turn should match the token count vLLM reported. Conversations only grow between compactions, so
 training a whole conversation with loss on every `weight: 1` assistant turn equals one sample per model call.
+Every row renders prefix-stably with Gemma 4's template (`enable_thinking=True`): rendering the messages up to a
+turn extends the rendering up to the turn before it. Conversations where a turn has both text and a tool call
+are left out ({stats.get('text_with_call_dropped', 0)} dropped), because the template moves that text after the tool results.
+So are conversations with no `weight: 1` turn ({stats.get('no_train_turns_dropped', 0)} dropped).
 
 ## Per repo (conversations)
 
